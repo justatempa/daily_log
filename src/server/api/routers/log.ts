@@ -6,19 +6,18 @@ import { deleteLogImageFiles } from "@/server/image/storage";
 import { parseTagGroups } from "@/utils/tags";
 import { countWords } from "@/utils/wordCount";
 import { AI_SUMMARY_HASHTAG } from "@/utils/aiSummary";
+import { MAX_IMAGES_PER_LOG, pickAttachableIds } from "@/utils/image";
 
 /** 列表/搜索返回的日志结构：带评论和图片 */
 type LogWithImagesAndReplies = Prisma.LogGetPayload<{
   include: { replies: true; images: true };
 }>;
 
-const MAX_IMAGES_PER_LOG = 9;
-
 /** 从日志正文里截一段做图片说明（去掉换行，空内容用标签占位） */
-function snippetOf(content: string | null | undefined, length = 48) {
+function snippetOf(content: string | null | undefined) {
   const text = (content ?? "").replace(/\s+/g, " ").trim();
   if (!text) return "";
-  return text.length > length ? `${text.slice(0, length)}…` : text;
+  return text.length > 48 ? `${text.slice(0, 48)}…` : text;
 }
 
 /**
@@ -30,31 +29,23 @@ async function attachImages(
   db: Prisma.TransactionClient,
   params: { userId: string; logId: string; imageIds?: string[] },
 ) {
-  const ids = Array.from(new Set(params.imageIds ?? []))
-    .filter(Boolean)
-    .slice(0, MAX_IMAGES_PER_LOG);
+  const ids = params.imageIds ?? [];
   if (ids.length === 0) return;
 
+  // findMany 带 userId 过滤：别人的图片根本查不到，也就挂不上来
   const images = await db.logImage.findMany({
     where: { id: { in: ids }, userId: params.userId },
     select: { id: true, logId: true },
   });
-  const attachable = new Map(
-    images
-      .filter((image) => image.logId === null || image.logId === params.logId)
-      .map((image) => [image.id, image.logId]),
-  );
 
-  const updates = ids
-    .filter((id) => attachable.has(id))
-    .map((id, index) =>
+  const updates = pickAttachableIds(images, ids, params.logId).map((id, index) =>
       db.logImage.update({
         where: { id },
         data: { logId: params.logId, sortOrder: index },
       }),
     );
-  if (updates.length === 0) return;
-  await Promise.all(updates);
+  // 顺序执行：调用方会把这些更新和日志插入包进同一个事务
+  for (const update of updates) await update;
 }
 
 export const logRouter = router({
@@ -256,7 +247,7 @@ export const logRouter = router({
             size: true,
             mediumSize: true,
             logId: true,
-            log: { select: { id: true, date: true, content: true } },
+            log: { select: { date: true, content: true } },
           },
         }),
       ]);
@@ -269,7 +260,7 @@ export const logRouter = router({
           name: row.name,
           size: row.size,
           mediumSize: row.mediumSize,
-          logId: row.log?.id ?? row.logId ?? "",
+          logId: row.logId ?? "",
           logDate: row.log?.date ?? null,
           logTitle: snippetOf(row.log?.content),
         })),
@@ -388,42 +379,48 @@ export const logRouter = router({
         ),
     )
     .mutation(async ({ ctx, input }) => {
+      const userId = ctx.session!.user.id;
       // 幂等：同一 clientId 已成功入库时直接返回已有记录（重发场景）
       if (input.clientId) {
         const existing = await ctx.db.log.findUnique({
           where: { clientId: input.clientId },
         });
         if (existing) {
-          if (existing.userId !== ctx.session!.user.id) {
+          if (existing.userId !== userId) {
             throw new TRPCError({ code: "FORBIDDEN" });
           }
           // 上一次可能「日志已插入但响应丢失」：补挂本次带来的图片（已挂过的会被忽略）
-          await attachImages(ctx.db, {
-            userId: ctx.session!.user.id,
-            logId: existing.id,
-            imageIds: input.imageIds,
+          await ctx.db.$transaction(async (tx) => {
+            await attachImages(tx, {
+              userId,
+              logId: existing.id,
+              imageIds: input.imageIds,
+            });
           });
           return existing;
         }
       }
-      const created = await ctx.db.log.create({
-        data: {
-          userId: ctx.session!.user.id,
-          content: input.content ?? "",
-          date: input.date,
-          tags: input.tags ?? "",
-          isTodo: input.isTodo ?? false,
-          isTodoDone: false,
-          parentId: input.parentId ?? null,
-          clientId: input.clientId ?? null,
-        },
+      // 日志插入与图片挂载放进同一个事务：任一步失败，日志和图片状态一起回滚
+      return ctx.db.$transaction(async (tx) => {
+        const created = await tx.log.create({
+          data: {
+            userId,
+            content: input.content ?? "",
+            date: input.date,
+            tags: input.tags ?? "",
+            isTodo: input.isTodo ?? false,
+            isTodoDone: false,
+            parentId: input.parentId ?? null,
+            clientId: input.clientId ?? null,
+          },
+        });
+        await attachImages(tx, {
+          userId,
+          logId: created.id,
+          imageIds: input.imageIds,
+        });
+        return created;
       });
-      await attachImages(ctx.db, {
-        userId: ctx.session!.user.id,
-        logId: created.id,
-        imageIds: input.imageIds,
-      });
-      return created;
     }),
   toggleTodo: protectedProcedure
     .input(z.object({ id: z.string() }))
@@ -486,22 +483,22 @@ export const logRouter = router({
       ).map((reply) => reply.id);
       const targetIds = [input.id, ...replyIds];
 
-      // 先拿到图片记录，删完库再清磁盘，避免留下孤儿文件
+      // 先拿到图片记录，先删文件再删库：文件删不掉时整次删除失败，
+      // 数据库记录仍在，用户可重试，也不会留下无人认领的文件
       const images = await ctx.db.logImage.findMany({
         where: { logId: { in: targetIds } },
         select: { originalPath: true, mediumPath: true, thumbPath: true },
       });
+      await deleteLogImageFiles(images);
 
-      await ctx.db.log.deleteMany({
-        where: { parentId: input.id, userId: ctx.session!.user.id },
-      });
-      await ctx.db.log.delete({ where: { id: input.id } });
-      await ctx.db.logImage.deleteMany({
-        where: { logId: { in: targetIds } },
-      });
-      await deleteLogImageFiles(images).catch((error) => {
-        console.error("[log-delete] 图片文件清理失败", error);
-      });
+      // 三个写操作放进同一个事务，要么全删要么都不删
+      await ctx.db.$transaction([
+        ctx.db.log.deleteMany({
+          where: { parentId: input.id, userId: ctx.session!.user.id },
+        }),
+        ctx.db.log.delete({ where: { id: input.id } }),
+        ctx.db.logImage.deleteMany({ where: { logId: { in: targetIds } } }),
+      ]);
       return { id: input.id };
     }),
   import: protectedProcedure

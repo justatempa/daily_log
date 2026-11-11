@@ -36,7 +36,8 @@ export async function DELETE(
     );
   }
 
-  await db.logImage.delete({ where: { id: image.id } });
+  // 先删文件（失败会抛错，数据库记录留着可重试），再删记录
   await deleteLogImageFiles([image]);
+  await db.logImage.delete({ where: { id: image.id } });
   return NextResponse.json({ ok: true });
 }

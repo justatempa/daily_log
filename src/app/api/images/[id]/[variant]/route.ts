@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/server/auth";
 import { db } from "@/server/db";
-import { resolveStoredPath } from "@/server/image/storage";
+import { resolveStoredPath } from "@/server/image/paths";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

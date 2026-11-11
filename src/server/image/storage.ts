@@ -3,6 +3,8 @@ import { mkdir, readdir, rmdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp, { type Metadata } from "sharp";
 import { db } from "@/server/db";
+import { IMAGE_MAX_BYTES } from "@/utils/image";
+import { imagesRoot, resolveStoredPath } from "./paths";
 
 /**
  * 日志图片的本地存储。
@@ -15,16 +17,18 @@ import { db } from "@/server/db";
  * - 压缩与缩略都由服务端 sharp 负责，客户端只负责选中文件上传，结果一致且可复用。
  */
 
-/** 单张原图上限：20MB（手机原图通常 2–8MB，留足余量） */
-export const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
-/** 一条日志最多附带 9 张图（九宫格） */
-export const IMAGE_MAX_PER_LOG = 9;
 /** 压缩图长边上限 */
 export const IMAGE_MEDIUM_MAX_EDGE = 1600;
 /** 缩略图长边上限 */
 export const IMAGE_THUMB_MAX_EDGE = 480;
-/** 支持的输入格式（sharp 识别到的真实格式，不信任扩展名/MIME） */
-const SUPPORTED_FORMATS = new Set(["jpeg", "png", "webp", "gif", "avif"]);
+/** 真实格式 -> 落盘扩展名 / 返回给浏览器的 MIME（不信任扩展名与客户端 type） */
+const FORMAT_INFO = new Map<string, { ext: string; mime: string }>([
+  ["jpeg", { ext: "jpg", mime: "image/jpeg" }],
+  ["png", { ext: "png", mime: "image/png" }],
+  ["webp", { ext: "webp", mime: "image/webp" }],
+  ["gif", { ext: "gif", mime: "image/gif" }],
+  ["avif", { ext: "avif", mime: "image/avif" }],
+]);
 /** 未附加到日志的图片保留时长，超时后由清理任务回收 */
 const ORPHAN_TTL_MS = 24 * 60 * 60 * 1000;
 /** 进程内清理节流：最多每小时跑一次 */
@@ -45,41 +49,27 @@ export class ImageError extends Error {
   }
 }
 
-/** 上传根目录（绝对路径） */
-export function uploadRoot(): string {
-  return path.resolve(process.env.UPLOAD_DIR ?? "uploads");
-}
-
-/** 图片目录（绝对路径） */
-export function imagesRoot(): string {
-  return path.join(uploadRoot(), "images");
-}
-
-/**
- * 把库里存的相对路径（images/2026/11/xxx-thumb.webp）还原成绝对路径。
- * 强制校验不能跳出上传根目录，避免任何形式的路径穿越。
- */
-export function resolveStoredPath(relativePath: string): string {
-  const root = uploadRoot();
-  const full = path.resolve(root, relativePath);
-  if (full !== root && !full.startsWith(root + path.sep)) {
-    throw new Error(`非法的图片路径：${relativePath}`);
-  }
-  return full;
-}
-
-function formatExtension(format: string): string {
-  return format === "jpeg" ? "jpg" : format;
-}
-
 function pad2(value: number): string {
   return String(value).padStart(2, "0");
 }
 
-async function removeFilesQuietly(paths: string[]): Promise<void> {
+/**
+ * 删除文件并顺手清理空目录。strict=true 时除「文件不存在」外的错误都抛出，
+ * 让调用方保留数据库记录以便重试；写入回滚用默认宽松模式，不掩盖原始异常。
+ */
+async function removeFilesQuietly(paths: string[], strict = false): Promise<void> {
+  const failures: unknown[] = [];
   await Promise.all(
-    paths.map((file) => unlink(file).catch(() => undefined)),
+    paths.map(async (file) => {
+      try {
+        await unlink(file);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+        if (strict) failures.push(error);
+      }
+    }),
   );
+  if (failures.length > 0) throw failures[0];
   // 顺手清掉因删除而变空的日期目录（最多两级，失败忽略）
   for (const file of paths) {
     const folder = path.dirname(file);
@@ -115,7 +105,8 @@ export async function deleteLogImageFiles(images: Array<{
     }
   }
   if (files.length > 0) {
-    await removeFilesQuietly(files);
+    // 严格模式：删不掉就抛错，调用方据此保留数据库记录，避免留下永久孤儿文件
+    await removeFilesQuietly(files, true);
   }
 }
 
@@ -148,8 +139,8 @@ export async function saveLogImage(input: SaveLogImageInput) {
   } catch {
     throw new ImageError("UNSUPPORTED_FORMAT", "无法读取这张图片，请换一张试试");
   }
-  const format = meta.format ?? "";
-  if (!SUPPORTED_FORMATS.has(format)) {
+  const formatInfo = FORMAT_INFO.get(meta.format ?? "");
+  if (!formatInfo) {
     throw new ImageError(
       "UNSUPPORTED_FORMAT",
       "只支持 JPG / PNG / WebP / GIF / AVIF 格式的图片",
@@ -175,7 +166,7 @@ export async function saveLogImage(input: SaveLogImageInput) {
   const folderRelative = `images/${yyyy}/${mm}`;
   const folderAbsolute = path.join(imagesRoot(), yyyy, mm);
   const base = `${yyyy}${mm}${pad2(now.getDate())}-${randomUUID()}`;
-  const ext = formatExtension(format);
+  const { ext, mime } = formatInfo;
 
   const originalRelative = `${folderRelative}/${base}-orig.${ext}`;
   const mediumRelative = `${folderRelative}/${base}-md.webp`;
@@ -211,8 +202,7 @@ export async function saveLogImage(input: SaveLogImageInput) {
 
   const writtenFiles: string[] = [];
   const name = sanitizeName(input.filename) ?? `image.${ext}`;
-  // mime 以真实格式为准（客户端上报的 type 可能为空或不准）
-  const mime = mimeForFormat(format);
+  // ext / mime 都取自 sharp 识别的真实格式，不信任扩展名与客户端上报的 type
 
   try {
     const originalAbsolute = resolveStoredPath(originalRelative);
@@ -255,21 +245,6 @@ function sanitizeName(filename?: string): string | null {
   return cleaned ? cleaned.slice(0, 120) : null;
 }
 
-function mimeForFormat(format: string): string {
-  switch (format) {
-    case "png":
-      return "image/png";
-    case "webp":
-      return "image/webp";
-    case "gif":
-      return "image/gif";
-    case "avif":
-      return "image/avif";
-    default:
-      return "image/jpeg";
-  }
-}
-
 let lastCleanupAt = 0;
 
 /**
@@ -287,6 +262,7 @@ export async function cleanupOrphanImages(): Promise<void> {
   });
   if (stale.length === 0) return;
 
-  await db.logImage.deleteMany({ where: { id: { in: stale.map((i) => i.id) } } });
+  // 先删文件（失败会抛错，记录留着等下次重试），再删库记录
   await deleteLogImageFiles(stale);
+  await db.logImage.deleteMany({ where: { id: { in: stale.map((i) => i.id) } } });
 }

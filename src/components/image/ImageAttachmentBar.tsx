@@ -49,7 +49,7 @@ export function ImageAttachButton({
         } ${className}`}
       >
         <svg
-          className={compact ? "h-5 w-5" : "h-5 w-5"}
+          className="h-5 w-5"
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"

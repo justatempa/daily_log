@@ -11,15 +11,8 @@ import QuickTagFilter, {
   type SelectedTag,
 } from "@/components/quick-input/QuickTagFilter";
 import { api } from "@/utils/api";
+import { toLocalDayString } from "@/utils/datetime";
 import { useIsMobile } from "@/utils/use-media-query";
-
-/** Date -> <input type="date"> 需要的 yyyy-mm-dd */
-function toDateInputValue(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
 
 function fromDateInputValue(v: string): Date | undefined {
   if (!v) return undefined;
@@ -339,7 +332,7 @@ export default function SearchPage() {
             <input
               id="search-start-date"
               type="date"
-              value={startDate ? toDateInputValue(startDate) : ""}
+              value={startDate ? toLocalDayString(startDate) : ""}
               onChange={(e) => handleStartDateChange(e.target.value)}
               className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-500"
             />
@@ -350,7 +343,7 @@ export default function SearchPage() {
             <input
               id="search-end-date"
               type="date"
-              value={endDate ? toDateInputValue(endDate) : ""}
+              value={endDate ? toLocalDayString(endDate) : ""}
               onChange={(e) => handleEndDateChange(e.target.value)}
               className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-500"
             />

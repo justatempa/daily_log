@@ -193,10 +193,14 @@ const Timeline = forwardRef<TimelineHandle, {
     }
   }, [activeReplyId]);
 
-  // 从相册跳回来：把目标日志滚到视野中间，并短暂高亮
+  // 只依赖「目标日志是否已加载」这个布尔值：日志列表后续刷新不会反复把页面滚回去
+  const highlightReady = Boolean(
+    highlightLogId && logs.some((log) => log.id === highlightLogId),
+  );
+
+  // 从相册跳回来：把目标日志滚到视野中间，并短暂高亮（只触发一次）
   useEffect(() => {
-    if (!highlightLogId) return;
-    if (!logs.some((log) => log.id === highlightLogId)) return;
+    if (!highlightLogId || !highlightReady) return;
 
     setActiveHighlightId(highlightLogId);
     const scrollTimer = setTimeout(() => {
@@ -210,7 +214,7 @@ const Timeline = forwardRef<TimelineHandle, {
       clearTimeout(scrollTimer);
       clearTimeout(clearTimer);
     };
-  }, [highlightLogId, logs]);
+  }, [highlightLogId, highlightReady]);
 
   return (
     <div

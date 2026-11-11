@@ -12,6 +12,19 @@ npm-debug.log*
 
 db.sqlite
 *.sqlite
+prisma/dev.db
+
+# 本地数据与构建产物：不进镜像构建上下文
+uploads/
+backup/
+report/
+desktop_logger/
+dist/
+index.html
+.tmp-dev.log
+*.log
+test_upload.txt
+upload_server.py
 
 dev.md
 nul

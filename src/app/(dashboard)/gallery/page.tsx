@@ -2,19 +2,12 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Dialog, DialogButton, DialogFooter } from "@/components/ui/dialog";
+import { ImageLightbox } from "@/components/image/ImageLightbox";
 import { api } from "@/utils/api";
-import { formatBytes, imageUrl, type GalleryImage } from "@/utils/image";
+import { toLocalDayString } from "@/utils/datetime";
+import { imageUrl, type GalleryImage } from "@/utils/image";
 
 const PAGE_SIZE = 48;
-
-/** Date -> yyyy-mm-dd（本地时区，和仪表盘的 ?date= 参数同格式） */
-function toDayParam(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
 
 function formatDayLabel(date: Date): string {
   const weekday = date.toLocaleDateString("zh-CN", { weekday: "short" });
@@ -31,7 +24,6 @@ function formatTime(date: Date): string {
 
 export default function GalleryPage() {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [showOriginal, setShowOriginal] = useState(false);
   const utils = api.useUtils();
 
   const firstPage = api.log.listImages.useQuery({ page: 1, pageSize: PAGE_SIZE });
@@ -47,6 +39,10 @@ export default function GalleryPage() {
       ...morePages.flatMap((page) => page.items),
     ],
     [firstPage.data, morePages],
+  );
+  const indexById = useMemo(
+    () => new Map(images.map((image, index) => [image.id, index])),
+    [images],
   );
   const total = firstPage.data?.total ?? 0;
   const lastLoadedPage = morePages.length
@@ -78,7 +74,7 @@ export default function GalleryPage() {
     const map = new Map<string, { date: Date; items: GalleryImage[] }>();
     for (const item of images) {
       const date = item.logDate ?? new Date();
-      const key = toDayParam(date);
+      const key = toLocalDayString(date);
       const group = map.get(key);
       if (group) {
         group.items.push(item);
@@ -88,18 +84,6 @@ export default function GalleryPage() {
     }
     return Array.from(map.entries()).map(([key, value]) => ({ key, ...value }));
   }, [images]);
-
-  const active = activeIndex === null ? null : images[activeIndex] ?? null;
-  const step = (delta: number) => {
-    if (activeIndex === null || images.length === 0) return;
-    setActiveIndex((activeIndex + delta + images.length) % images.length);
-    setShowOriginal(false);
-  };
-  const dayHref = active?.logDate ? `/?date=${toDayParam(active.logDate)}` : "/";
-  const logHref =
-    active?.logDate && active.logId
-      ? `/?date=${toDayParam(active.logDate)}&log=${encodeURIComponent(active.logId)}`
-      : "/";
 
   return (
     <div className="space-y-6">
@@ -183,35 +167,29 @@ export default function GalleryPage() {
                   </Link>
                 </div>
                 <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-5">
-                  {group.items.map((item) => {
-                    const index = images.findIndex((image) => image.id === item.id);
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveIndex(index);
-                          setShowOriginal(false);
-                        }}
-                        aria-label={`查看 ${item.name ?? "图片"}（${formatDayLabel(group.date)}）`}
-                        className="group relative aspect-square overflow-hidden rounded-xl border border-slate-200 bg-slate-100 transition hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={imageUrl(item.id, "thumb")}
-                          alt={item.name ?? "日志图片"}
-                          loading="lazy"
-                          decoding="async"
-                          className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                        />
-                        {item.logTitle ? (
-                          <span className="pointer-events-none absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-slate-900/80 to-transparent px-2 pb-1.5 pt-6 text-left text-[10px] leading-snug text-white opacity-0 transition group-hover:opacity-100">
-                            {item.logTitle}
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
+                  {group.items.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveIndex(indexById.get(item.id) ?? 0)}
+                      aria-label={`查看 ${item.name ?? "图片"}（${formatDayLabel(group.date)}）`}
+                      className="group relative aspect-square overflow-hidden rounded-xl border border-slate-200 bg-slate-100 transition hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={imageUrl(item.id, "thumb")}
+                        alt={item.name ?? "日志图片"}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                      />
+                      {item.logTitle ? (
+                        <span className="pointer-events-none absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-slate-900/80 to-transparent px-2 pb-1.5 pt-6 text-left text-[10px] leading-snug text-white opacity-0 transition group-hover:opacity-100">
+                          {item.logTitle}
+                        </span>
+                      ) : null}
+                    </button>
+                  ))}
                 </div>
               </div>
             ))}
@@ -232,103 +210,39 @@ export default function GalleryPage() {
         )}
       </section>
 
-      <Dialog
-        open={activeIndex !== null}
-        onClose={() => setActiveIndex(null)}
-        size="lg"
-        className="max-w-[min(94vw,1080px)]"
-        bodyClassName="relative flex min-h-[220px] items-center justify-center bg-slate-950 p-2"
-        title={
-          active?.logDate
+      <ImageLightbox
+        images={images}
+        activeIndex={activeIndex}
+        onIndexChange={setActiveIndex}
+        title={(active) =>
+          active.logDate
             ? `${formatDayLabel(active.logDate)} ${formatTime(active.logDate)}`
-            : active?.name ?? "查看图片"
+            : active.name ?? "查看图片"
         }
-        footer={
-          <DialogFooter className="flex-col items-stretch gap-2 sm:flex-row sm:items-center">
-            <p className="text-xs text-slate-500 dark:text-slate-400 sm:mr-auto">
-              {active ? `${active.width}×${active.height}` : ""}
-              {active?.size ? ` · 原图 ${formatBytes(active.size)}` : ""}
-              {active?.mediumSize ? ` → 压缩 ${formatBytes(active.mediumSize)}` : ""}
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <DialogButton onClick={() => setShowOriginal((value) => !value)}>
-                {showOriginal ? "看压缩图" : "查看原图"}
-              </DialogButton>
+        footerExtra={(active) => {
+          const day = active.logDate ? toLocalDayString(active.logDate) : "";
+          return (
+            <>
               <Link
-                href={dayHref}
+                href={active.logDate ? `/?date=${day}` : "/"}
                 className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-600 transition hover:border-indigo-200 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
               >
                 看这天
               </Link>
               <Link
-                href={logHref}
+                href={
+                  active.logDate && active.logId
+                    ? `/?date=${day}&log=${encodeURIComponent(active.logId)}`
+                    : "/"
+                }
                 className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-indigo-500 dark:bg-indigo-500 dark:hover:bg-indigo-400"
               >
                 看这条日志
               </Link>
-            </div>
-          </DialogFooter>
-        }
-      >
-        {active ? (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              key={`${active.id}-${showOriginal ? "original" : "medium"}`}
-              src={imageUrl(active.id, showOriginal ? "original" : "medium")}
-              alt={active.name ?? "日志图片"}
-              decoding="async"
-              className="max-h-[46vh] w-auto max-w-full object-contain sm:max-h-[62vh]"
-            />
-            {images.length > 1 ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => step(-1)}
-                  aria-label="上一张"
-                  className="absolute left-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/70 text-white transition hover:bg-slate-900"
-                >
-                  <svg
-                    className="h-5 w-5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M15 19l-7-7 7-7"
-                    />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => step(1)}
-                  aria-label="下一张"
-                  className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/70 text-white transition hover:bg-slate-900"
-                >
-                  <svg
-                    className="h-5 w-5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M9 5l7 7-7 7"
-                    />
-                  </svg>
-                </button>
-              </>
-            ) : null}
-          </>
-        ) : null}
-      </Dialog>
+            </>
+          );
+        }}
+      />
     </div>
   );
 }

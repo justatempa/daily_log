@@ -81,6 +81,7 @@ npm run dev
 | `npm run build` | 构建生产版本 |
 | `npm run start` | 启动生产服务器 |
 | `npm run lint` | 运行代码检查 |
+| `npm test` | 零依赖单元测试（图片路径 / 请求大小 / 归属校验 / 日期） |
 | `npm run db:push` | 更新数据库 schema |
 | `npm run db:generate` | 生成 Prisma Client |
 | `npm run db:seed` | 初始化数据库数据 |
@@ -117,6 +118,8 @@ prisma/
 ├── schema.prisma           # 数据库 schema
 └── seed.ts                 # 初始化数据脚本
 ```
+
+> 根目录 `index.html` 是早期 CDN Tailwind 静态原型，已不参与 Next.js 路由、也不进镜像构建（见 `.dockerignore`），仅作历史快照保留，改动应用时无需同步。
 
 ## 许可证
 

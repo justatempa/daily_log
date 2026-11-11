@@ -25,5 +25,13 @@ nul
 # 上传的图片（本地用户数据，不进版本库）
 uploads/
 
+# 本地数据 / 临时产物（含用户日志，不进版本库）
+backup/
+report/
+.tmp-dev.log
+*.log
+prisma/dev.db
+.workbuddy/
+
 # desktop logger local config
 desktop_logger/config.json

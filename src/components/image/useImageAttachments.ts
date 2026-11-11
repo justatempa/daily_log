@@ -79,6 +79,8 @@ export function useImageAttachments(
   const filesRef = useRef(new Map<string, File>());
   const blobsRef = useRef(new Map<string, string>());
   const itemsRef = useRef<ImageAttachment[]>([]);
+  /** 上传途中被移除的 key：请求回来后要主动删掉服务端已落盘的图片 */
+  const cancelledRef = useRef(new Set<string>());
 
   itemsRef.current = items;
 
@@ -119,8 +121,16 @@ export function useImageAttachments(
           throw new Error(payload?.error ?? "图片上传失败");
         }
 
+        const cancelled = cancelledRef.current.delete(key);
         revokeBlob(key);
         filesRef.current.delete(key);
+        // 上传途中被用户移除：服务端已落盘，立刻删掉，别等 24 小时的孤儿回收
+        if (cancelled) {
+          void fetch(`/api/images/${encodeURIComponent(image.id)}`, {
+            method: "DELETE",
+          }).catch(() => undefined);
+          return;
+        }
         setItems((prev) =>
           prev.map((item) =>
             item.key === key
@@ -139,6 +149,7 @@ export function useImageAttachments(
           ),
         );
       } catch (uploadError) {
+        cancelledRef.current.delete(key);
         setItems((prev) =>
           prev.map((item) =>
             item.key === key
@@ -214,6 +225,8 @@ export function useImageAttachments(
       revokeBlob(key);
       filesRef.current.delete(key);
       const target = itemsRef.current.find((item) => item.key === key);
+      // 还在上传的图：请求回来后由 upload() 主动 DELETE 服务端记录
+      if (target?.status === "uploading") cancelledRef.current.add(key);
       setItems((prev) => prev.filter((item) => item.key !== key));
       // 已落盘的图片顺手删掉，别在 uploads 里留垃圾
       if (target?.id && target.status === "ready") {

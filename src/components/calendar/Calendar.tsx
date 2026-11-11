@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/utils/api";
+import { toLocalDayString } from "@/utils/datetime";
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
@@ -17,14 +18,6 @@ function addDays(date: Date, days: number) {
 
 function toCalendarDay(date: Date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12);
-}
-
-/** 生成本地时区的 YYYY-MM-DD，用作日期按钮的可访问名称 */
-function toISODate(date: Date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
 }
 
 export default function Calendar({
@@ -151,7 +144,7 @@ export default function Calendar({
               type="button"
               onClick={() => onSelectDate(day.date)}
               disabled={!day.inMonth}
-              aria-label={toISODate(day.date)}
+              aria-label={toLocalDayString(day.date)}
               aria-pressed={isSelected}
               aria-current={isSelected ? "date" : undefined}
               className={`flex h-10 flex-col items-center justify-center rounded-lg transition ${
