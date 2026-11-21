@@ -54,15 +54,26 @@ jobs:
 
             mkdir -p "$APP_DIR"
 
+            # 不再自动生成含弱密钥的 .env：首次部署需先在服务器上填好强随机值。
+            # 注意：docker run 会用 -e 覆盖 NEXTAUTH_URL / DATABASE_URL，修正历史上
+            # 写入 .env 的明文 IP 地址与可能的错误数据库路径。
             if [ ! -f "$APP_DIR/.env" ]; then
-              printf '%s\n' \
-                'NEXTAUTH_SECRET=change-me' \
-                'NEXTAUTH_URL=http://124.70.155.206:13003' \
-                'DATABASE_URL=file:/app/db.sqlite' \
-                > "$APP_DIR/.env"
+              echo "ERROR: $APP_DIR/.env 不存在。请先创建并填写：" >&2
+              echo "  NEXTAUTH_SECRET=<openssl rand -base64 32>" >&2
+              echo "  NEXTAUTH_URL=https://log.911250.xyz" >&2
+              echo "  DATABASE_URL=file:/app/db.sqlite" >&2
+              exit 1
+            fi
+            if ! grep -qE '^NEXTAUTH_SECRET="?[^"[:space:]]{32,}"?$' "$APP_DIR/.env" \
+               || grep -qiE '^NEXTAUTH_SECRET="?(change-me|REPLACE_ME)"?$' "$APP_DIR/.env"; then
+              echo "ERROR: NEXTAUTH_SECRET 缺失、过短或为占位值，请先轮换密钥再部署。" >&2
+              exit 1
             fi
 
-            if [ ! -f "$APP_DIR/db.sqlite" ]; then
+            if [ -f "$APP_DIR/db.sqlite" ]; then
+              cp "$APP_DIR/db.sqlite" "$APP_DIR/db.sqlite.bak.$(date +%Y%m%d%H%M%S)"
+              echo "database backup created"
+            else
               touch "$APP_DIR/db.sqlite"
             fi
 
@@ -82,13 +93,29 @@ jobs:
             docker run -d \
               --name "$APP_NAME" \
               --restart unless-stopped \
-              -p "${PORT}:${PORT}" \
+              -p "127.0.0.1:${PORT}:${PORT}" \
               -v "$APP_DIR/db.sqlite:/app/db.sqlite" \
               -v "$APP_DIR/uploads:/app/uploads" \
+              -e NEXTAUTH_URL="https://log.911250.xyz" \
+              -e DATABASE_URL="file:/app/db.sqlite" \
               -e BARK_SERVER_URL="${{ secrets.BARK_SERVER_URL }}" \
               -e BARK_DEVICE_KEY="${{ secrets.BARK_DEVICE_KEY }}" \
               --env-file "$APP_DIR/.env" \
               daily-log:latest
+
+            # 就绪检查：失败时打印容器日志，避免旧实例已删、新实例不可用却无人察觉
+            for i in $(seq 1 30); do
+              if curl -fsS -o /dev/null "http://127.0.0.1:${PORT}/login"; then
+                echo "container is ready"
+                break
+              fi
+              if [ "$i" -eq 30 ]; then
+                echo "ERROR: 新容器 60 秒内未就绪" >&2
+                docker logs --tail 50 "$APP_NAME" >&2 || true
+                exit 1
+              fi
+              sleep 2
+            done
 
             rm -f "$IMAGE_ARCHIVE"
 

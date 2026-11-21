@@ -6,6 +6,7 @@ import { deleteLogImageFiles } from "@/server/image/storage";
 import { parseTagGroups } from "@/utils/tags";
 import { countWords } from "@/utils/wordCount";
 import { AI_SUMMARY_HASHTAG } from "@/utils/aiSummary";
+import { extractHashtags } from "@/utils/hashtag";
 import { MAX_IMAGES_PER_LOG, pickAttachableIds } from "@/utils/image";
 
 /** 列表/搜索返回的日志结构：带评论和图片 */
@@ -90,18 +91,12 @@ export const logRouter = router({
         where.content = { contains: input.keyword.trim() };
       }
 
+      // start/end 由客户端按本地时区给出，服务端不做任何换算，
+      // 与 getByDate / getStats 保持同一口径（避免 UTC 服务器上日期错位）。
       if (input.startDate || input.endDate) {
         where.date = {};
-        if (input.startDate) {
-          const start = new Date(input.startDate);
-          start.setHours(0, 0, 0, 0);
-          where.date.gte = start;
-        }
-        if (input.endDate) {
-          const end = new Date(input.endDate);
-          end.setHours(23, 59, 59, 999);
-          where.date.lte = end;
-        }
+        if (input.startDate) where.date.gte = new Date(input.startDate);
+        if (input.endDate) where.date.lte = new Date(input.endDate);
       }
 
       // Todo 状态：已完成/未完成都只命中待办条目，非待办在筛选时不展示
@@ -147,7 +142,7 @@ export const logRouter = router({
 
         if (pageIds.length > 0) {
           const fetchedItems = await ctx.db.log.findMany({
-            where: { id: { in: pageIds } },
+            where: { id: { in: pageIds }, userId: ctx.session!.user.id },
             include: {
               replies: { orderBy: { createdAt: "asc" } },
               images: { orderBy: { sortOrder: "asc" } },
@@ -338,13 +333,10 @@ export const logRouter = router({
     });
 
     const countMap = new Map<string, number>();
-    const re = /(?:^|\s)#([\u4e00-\u9fa5\w]+)/g;
+    // 与前端高亮使用同一套提取规则，避免两处正则口径不一致。
     for (const log of logs) {
       if (!log.content) continue;
-      re.lastIndex = 0;
-      let match: RegExpExecArray | null;
-      while ((match = re.exec(log.content)) !== null) {
-        const tag = match[1];
+      for (const tag of extractHashtags(log.content)) {
         countMap.set(tag, (countMap.get(tag) ?? 0) + 1);
       }
     }
@@ -380,6 +372,21 @@ export const logRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session!.user.id;
+
+      // 回复必须挂在本人名下且存在的顶级日志上：防止越权挂到他人日志、以及无限嵌套。
+      if (input.parentId) {
+        const parent = await ctx.db.log.findFirst({
+          where: { id: input.parentId, userId },
+          select: { id: true, parentId: true },
+        });
+        if (!parent) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "父日志不存在" });
+        }
+        if (parent.parentId) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "不支持多层嵌套回复" });
+        }
+      }
+
       // 幂等：同一 clientId 已成功入库时直接返回已有记录（重发场景）
       if (input.clientId) {
         const existing = await ctx.db.log.findUnique({
@@ -387,7 +394,10 @@ export const logRouter = router({
         });
         if (existing) {
           if (existing.userId !== userId) {
-            throw new TRPCError({ code: "FORBIDDEN" });
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: "幂等键已被占用，请重试",
+            });
           }
           // 上一次可能「日志已插入但响应丢失」：补挂本次带来的图片（已挂过的会被忽略）
           await ctx.db.$transaction(async (tx) => {
@@ -400,27 +410,39 @@ export const logRouter = router({
           return existing;
         }
       }
+
       // 日志插入与图片挂载放进同一个事务：任一步失败，日志和图片状态一起回滚
-      return ctx.db.$transaction(async (tx) => {
-        const created = await tx.log.create({
-          data: {
+      try {
+        return await ctx.db.$transaction(async (tx) => {
+          const created = await tx.log.create({
+            data: {
+              userId,
+              content: input.content ?? "",
+              date: input.date,
+              tags: input.tags ?? "",
+              isTodo: input.isTodo ?? false,
+              isTodoDone: false,
+              parentId: input.parentId ?? null,
+              clientId: input.clientId ?? null,
+            },
+          });
+          await attachImages(tx, {
             userId,
-            content: input.content ?? "",
-            date: input.date,
-            tags: input.tags ?? "",
-            isTodo: input.isTodo ?? false,
-            isTodoDone: false,
-            parentId: input.parentId ?? null,
-            clientId: input.clientId ?? null,
-          },
+            logId: created.id,
+            imageIds: input.imageIds,
+          });
+          return created;
         });
-        await attachImages(tx, {
-          userId,
-          logId: created.id,
-          imageIds: input.imageIds,
-        });
-        return created;
-      });
+      } catch (error) {
+        // 并发重发同一 clientId 会撞上全局唯一约束：回查已插入记录当作幂等成功。
+        if (input.clientId && (error as { code?: string } | null)?.code === "P2002") {
+          const existing = await ctx.db.log.findUnique({
+            where: { clientId: input.clientId },
+          });
+          if (existing?.userId === userId) return existing;
+        }
+        throw error;
+      }
     }),
   toggleTodo: protectedProcedure
     .input(z.object({ id: z.string() }))
@@ -458,46 +480,66 @@ export const logRouter = router({
       if (!log) {
         throw new TRPCError({ code: "NOT_FOUND" });
       }
+      // 与 add 保持一致：不允许把一条日志改成「正文、标签、图片全为空」的空记录。
+      const nextContent = input.content ?? log.content;
+      const nextTags = input.tags ?? log.tags;
+      if (!nextContent.trim() && !nextTags.trim()) {
+        const imageCount = await ctx.db.logImage.count({
+          where: { logId: input.id },
+        });
+        if (imageCount === 0) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "日志内容不能为空" });
+        }
+      }
       return ctx.db.log.update({
         where: { id: input.id },
         data: {
-          content: input.content ?? log.content,
-          tags: input.tags ?? log.tags,
+          content: nextContent,
+          tags: nextTags,
         },
       });
     }),
   delete: protectedProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
+      const userId = ctx.session!.user.id;
       const log = await ctx.db.log.findFirst({
-        where: { id: input.id, userId: ctx.session!.user.id },
+        where: { id: input.id, userId },
       });
       if (!log) {
         throw new TRPCError({ code: "NOT_FOUND" });
       }
-      const replyIds = (
-        await ctx.db.log.findMany({
-          where: { parentId: input.id, userId: ctx.session!.user.id },
+
+      // 递归收集所有后代回复：只删一层会让孙回复因自关系 SET NULL 残留成脏顶级日志。
+      const targetIds = [input.id];
+      let frontier = [input.id];
+      while (frontier.length > 0) {
+        const children = await ctx.db.log.findMany({
+          where: { userId, parentId: { in: frontier } },
           select: { id: true },
-        })
-      ).map((reply) => reply.id);
-      const targetIds = [input.id, ...replyIds];
+        });
+        frontier = children
+          .map((child) => child.id)
+          .filter((id) => !targetIds.includes(id));
+        targetIds.push(...frontier);
+      }
+      const descendantIds = targetIds.filter((id) => id !== input.id);
 
       // 先拿到图片记录，先删文件再删库：文件删不掉时整次删除失败，
       // 数据库记录仍在，用户可重试，也不会留下无人认领的文件
       const images = await ctx.db.logImage.findMany({
-        where: { logId: { in: targetIds } },
+        where: { logId: { in: targetIds }, userId },
         select: { originalPath: true, mediumPath: true, thumbPath: true },
       });
       await deleteLogImageFiles(images);
 
-      // 三个写操作放进同一个事务，要么全删要么都不删
+      // 图片由 LogImage.log 的 onDelete: Cascade 随日志删除，无需再单独 deleteMany。
+      // 先删后代再删根，避免自关系把后代置空。
       await ctx.db.$transaction([
         ctx.db.log.deleteMany({
-          where: { parentId: input.id, userId: ctx.session!.user.id },
+          where: { id: { in: descendantIds }, userId },
         }),
         ctx.db.log.delete({ where: { id: input.id } }),
-        ctx.db.logImage.deleteMany({ where: { logId: { in: targetIds } } }),
       ]);
       return { id: input.id };
     }),

@@ -72,6 +72,13 @@ static bool HttpPost(const std::wstring& url, const std::wstring& token,
     bool https = (uc.nScheme == INTERNET_SCHEME_HTTPS);
     INTERNET_PORT port = uc.nPort;
 
+    // 公网地址必须走 HTTPS：http 会明文传输 Bearer token 与日志正文。
+    std::wstring hostName(uc.lpszHostName, uc.dwHostNameLength);
+    if (!https && hostName != L"localhost" && hostName != L"127.0.0.1" && hostName != L"::1") {
+        errOut = "Public HTTP is not allowed; use https";
+        return false;
+    }
+
     HINTERNET hSession = WinHttpOpen(L"QuickLog/1.0",
         WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSession) { errOut = "WinHttpOpen failed"; return false; }
@@ -88,11 +95,8 @@ static bool HttpPost(const std::wstring& url, const std::wstring& token,
         return false;
     }
 
-    DWORD secFlags = SECURITY_FLAG_IGNORE_UNKNOWN_CA |
-                     SECURITY_FLAG_IGNORE_CERT_DATE_INVALID |
-                     SECURITY_FLAG_IGNORE_CERT_CN_INVALID |
-                     SECURITY_FLAG_IGNORE_CERT_WRONG_USAGE;
-    WinHttpSetOption(hRequest, WINHTTP_OPTION_SECURITY_FLAGS, &secFlags, sizeof(secFlags));
+    // 证书校验完全交给系统信任链；不再设置 SECURITY_FLAG_IGNORE_*，
+    // 否则中间人可伪造证书窃取 token 与日志正文。
 
     std::wstring headers = L"Content-Type: application/json\r\n";
     headers += L"Authorization: Bearer " + token + L"\r\n";
@@ -178,19 +182,29 @@ static void DoSend() {
     uli.HighPart = ft.dwHighDateTime;
     // FILETIME 从 1601-01-01 起，转成 1970-01-01 起的毫秒
     long long nowMs = (long long)((uli.QuadPart - 116444736000000000LL) / 10000);
+    // 完整转义 JSON 控制字符，并用动态 string 拼装，避免 2KB 固定缓冲截断长日志。
     std::string escaped;
-    for (char c : content) {
+    static const char* hex = "0123456789abcdef";
+    for (unsigned char c : content) {
         switch (c) {
             case '"': escaped += "\\\""; break;
             case '\\': escaped += "\\\\"; break;
             case '\n': escaped += "\\n"; break;
-            case '\r': break;
+            case '\r': escaped += "\\r"; break;
             case '\t': escaped += "\\t"; break;
-            default: escaped += c;
+            case '\b': escaped += "\\b"; break;
+            case '\f': escaped += "\\f"; break;
+            default:
+                if (c < 0x20) {
+                    escaped += "\\u00";
+                    escaped += hex[(c >> 4) & 0xF];
+                    escaped += hex[c & 0xF];
+                } else {
+                    escaped += (char)c;
+                }
         }
     }
-    char body[2048];
-    sprintf_s(body, "{\"content\":\"%s\",\"date\":%lld}", escaped.c_str(), nowMs);
+    std::string body = "{\"content\":\"" + escaped + "\",\"date\":" + std::to_string(nowMs) + "}";
 
     g_sending = true;
     SetWindowTextW(hBtn, L"...");

@@ -5,6 +5,8 @@
  * 地址、Key、模型均来自 AiProvider 配置。
  */
 
+import { baseUrlIssue } from "./url-safety";
+
 export type ChatMessage = {
   role: "system" | "user";
   content: string;
@@ -23,6 +25,8 @@ export type ChatResult = {
 };
 
 const DEFAULT_TIMEOUT_MS = 60_000;
+const MAX_SUCCESS_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
 
 /** 把用户填写的接口根地址补全为 /chat/completions 地址 */
 export function resolveChatEndpoint(baseUrl: string): string {
@@ -45,6 +49,36 @@ function truncate(text: string, limit: number): string {
   const value = text.trim();
   if (value.length <= limit) return value;
   return `${value.slice(0, limit)}…`;
+}
+
+/** 流式读取并限制响应体大小，避免恶意/异常上游返回超大内容打满内存。 */
+async function readTextWithLimit(response: Response, limit: number): Promise<string> {
+  const declared = Number(response.headers.get("content-length") ?? 0);
+  if (Number.isFinite(declared) && declared > limit) {
+    if (response.body) await response.body.cancel().catch(() => undefined);
+    throw new Error("接口响应过大");
+  }
+  if (!response.body) return "";
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let result = "";
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > limit) {
+        await reader.cancel();
+        throw new Error("接口响应过大");
+      }
+      result += decoder.decode(value, { stream: true });
+    }
+    return result + decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 function extractContent(payload: unknown): string {
@@ -77,9 +111,9 @@ function extractContent(payload: unknown): string {
 async function readErrorMessage(response: Response): Promise<string> {
   let body = "";
   try {
-    body = await response.text();
+    body = await readTextWithLimit(response, MAX_ERROR_BODY_BYTES);
   } catch {
-    // ignore
+    // 响应过大或读取失败，只保留状态码
   }
   let detail = body;
   try {
@@ -111,6 +145,13 @@ export async function callChatCompletion(params: {
   const { provider } = params;
   const endpoint = resolveChatEndpoint(provider.baseUrl);
   const timeoutMs = params.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+  // 即使绕过 tRPC 直接调用（调度器、历史配置），也不允许把 Key POST 到内网/明文地址。
+  const issue = baseUrlIssue(endpoint);
+  if (issue) {
+    throw new Error(`接口地址不安全：${issue}`);
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const startedAt = Date.now();
@@ -132,6 +173,8 @@ export async function callChatCompletion(params: {
           stream: false,
         }),
         signal: controller.signal,
+        // 禁止跟随重定向，避免 Key 被带到第三方地址。
+        redirect: "error",
         cache: "no-store",
       });
     } catch (error) {
@@ -148,8 +191,10 @@ export async function callChatCompletion(params: {
 
     let payload: unknown;
     try {
-      payload = await response.json();
-    } catch {
+      const text = await readTextWithLimit(response, MAX_SUCCESS_BODY_BYTES);
+      payload = JSON.parse(text) as unknown;
+    } catch (error) {
+      if (error instanceof Error && error.message === "接口响应过大") throw error;
       throw new Error("接口返回的不是合法 JSON");
     }
 

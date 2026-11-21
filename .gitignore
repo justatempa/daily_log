@@ -31,6 +31,11 @@ report/
 .tmp-dev.log
 *.log
 prisma/dev.db
+# 容器/本地 SQLite 数据文件：start.sh 会在仓库根生成 db.sqlite，绝不能入库
+db.sqlite
+db.sqlite-*
+*.sqlite
+*.sqlite-journal
 .workbuddy/
 
 # desktop logger local config

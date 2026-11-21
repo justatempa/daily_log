@@ -46,10 +46,10 @@ export async function getEnabledProviders(userId: string): Promise<AiProvider[]>
   });
 }
 
-/** Key 脱敏：sk-abcdefgh -> sk-****efgh */
+/** Key 脱敏：只保留末 4 位，短 Key 全掩码，避免短密钥几乎可还原。 */
 export function maskApiKey(apiKey: string): string {
   const value = apiKey.trim();
   if (!value) return "";
-  if (value.length <= 8) return "****";
-  return `${value.slice(0, 3)}****${value.slice(-4)}`;
+  if (value.length <= 12) return "****";
+  return `****${value.slice(-4)}`;
 }

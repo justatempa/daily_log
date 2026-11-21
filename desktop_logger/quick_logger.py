@@ -3,18 +3,22 @@ Daily Log 桌面快捷记录小工具
 - 一个输入框 + 发送按钮，置顶贴桌面
 - 调用 POST /api/open/log 添加日志
 - 配置保存在同目录 config.json
-- 调试日志写在 debug.log
+- 调试日志写在 debug.log（只记长度与状态，不记录日志正文）
+
+安全约定：
+- 公网地址必须使用 https；http 仅限本机调试。
+- 始终使用系统信任的证书链校验，证书错误直接失败，绝不降级到「不验证」。
 """
 
 import json
 import os
-import ssl
 import sys
 import threading
 import traceback
 import urllib.request
 import urllib.error
 from datetime import datetime
+from urllib.parse import urlparse
 
 import tkinter as tk
 
@@ -22,6 +26,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(sys.argv[0]))
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 LOG_PATH = os.path.join(BASE_DIR, "debug.log")
 
+# 仅用于本机调试；公网部署请在设置里填写 https 地址。
 DEFAULT_CONFIG = {
     "api_url": "http://localhost:3000/api/open/log",
     "token": "",
@@ -32,20 +37,20 @@ def log(msg):
     try:
         with open(LOG_PATH, "a", encoding="utf-8") as f:
             f.write(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}\n")
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"[quick_logger] debug log write failed: {e}", file=sys.stderr)
 
 
 def load_config():
     if not os.path.exists(CONFIG_PATH):
-        return dict(DEFAULT_CONFIG)
+        return dict(DEFAULT_CONFIG), None
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return {**DEFAULT_CONFIG, **data}
+        return {**DEFAULT_CONFIG, **data}, None
     except Exception as e:
         log(f"load config failed: {e}")
-        return dict(DEFAULT_CONFIG)
+        return dict(DEFAULT_CONFIG), f"配置文件损坏，已回退默认值：{e}"
 
 
 def save_config(cfg):
@@ -56,7 +61,7 @@ def save_config(cfg):
 class QuickLogger:
     def __init__(self, root):
         self.root = root
-        self.config = load_config()
+        self.config, self.config_error = load_config()
         self.sending = False
         log(f"started, config: url={self.config.get('api_url')}, token={'set' if self.config.get('token') else 'EMPTY'}")
 
@@ -119,7 +124,9 @@ class QuickLogger:
             w.bind("<Button-1>", self.start_move)
             w.bind("<B1-Motion>", self.on_move)
 
-        if not self.config.get("token"):
+        if self.config_error:
+            self.set_status(self.config_error[:60], "#ef4444")
+        elif not self.config.get("token"):
             self.root.after(200, self.open_settings)
 
     def start_move(self, event):
@@ -150,10 +157,19 @@ class QuickLogger:
         e_token.insert(0, self.config.get("token", ""))
 
         def save():
-            self.config["api_url"] = e_url.get().strip()
+            url = e_url.get().strip()
+            parsed = urlparse(url)
+            host = (parsed.hostname or "").lower()
+            if parsed.scheme not in ("http", "https") or not host:
+                self.set_status("API 地址必须以 http(s):// 开头", "#ef4444")
+                return
+            if parsed.scheme == "http" and host not in ("localhost", "127.0.0.1", "::1"):
+                self.set_status("公网地址必须使用 https，避免明文传输 token", "#ef4444")
+                return
+            self.config["api_url"] = url
             self.config["token"] = e_token.get().strip()
             save_config(self.config)
-            log(f"settings saved: url={self.config['api_url']}, token={'set' if self.config['token'] else 'EMPTY'}")
+            log(f"settings saved: url={url}, token={'set' if self.config['token'] else 'EMPTY'}")
             self.set_status("已保存", "#22c55e")
             win.destroy()
             self.entry.focus_set()
@@ -184,7 +200,7 @@ class QuickLogger:
         if self.sending:
             return
         text = self.entry.get("1.0", "end").strip()
-        log(f"send called, text={text!r}")
+        log(f"send called, length={len(text)}")
         if not text:
             self.set_status("内容为空", "#f59e0b")
             return
@@ -195,6 +211,13 @@ class QuickLogger:
             return
         if not self.config.get("api_url"):
             self.set_status("请先配置 API 地址 (⚙)", "#ef4444")
+            return
+
+        api_url = self.config["api_url"]
+        parsed = urlparse(api_url)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme == "http" and host not in ("localhost", "127.0.0.1", "::1"):
+            self.set_status("公网地址必须使用 https (⚙)", "#ef4444")
             return
 
         self.sending = True
@@ -210,7 +233,7 @@ class QuickLogger:
             "content": text,
             "date": now_ms,
         }).encode("utf-8")
-        log(f"POST {self.config['api_url']}, date_ms={now_ms}, body={body[:200]}")
+        log(f"POST {self.config['api_url']}, date_ms={now_ms}, body_bytes={len(body)}")
 
         req = urllib.request.Request(
             self.config["api_url"],
@@ -222,41 +245,30 @@ class QuickLogger:
             method="POST",
         )
 
-        # 默认正常 SSL；如果证书验证失败，降级到不验证重试
-        contexts = [None, ssl._create_unverified_context()]
-
-        for i, ctx in enumerate(contexts):
-            try:
-                if i == 1:
-                    log("retrying with SSL verification disabled")
-                with urllib.request.urlopen(req, timeout=10, context=ctx) as resp:
-                    raw = resp.read().decode("utf-8", errors="replace")
-                    log(f"response: {resp.status} {raw}")
-                    if resp.status in (200, 201):
-                        self.root.after(0, self._on_success)
-                        return
-                    self.root.after(0, self._on_fail, f"HTTP {resp.status}: {raw[:100]}")
+        # 始终使用系统信任的证书链。证书校验失败直接报错，绝不降级到不验证重试，
+        # 否则中间人可窃取 Bearer token 与日志正文。
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                log(f"response: {resp.status}, bytes={len(raw)}")
+                if resp.status in (200, 201):
+                    self.root.after(0, self._on_success)
                     return
-            except urllib.error.HTTPError as e:
-                try:
-                    raw = e.read().decode("utf-8", errors="replace")
-                except Exception:
-                    raw = ""
-                log(f"HTTPError {e.code}: {raw}")
-                self.root.after(0, self._on_fail, f"HTTP {e.code}: {raw[:100]}")
-                return
-            except urllib.error.URLError as e:
-                reason = str(e.reason)
-                if "CERTIFICATE" in reason and i == 0:
-                    log("SSL cert verify failed, retrying without verification")
-                    continue
-                log(f"URLError: {reason}")
-                self.root.after(0, self._on_fail, f"连接失败: {reason}")
-                return
-            except Exception as e:
-                log(f"unexpected: {traceback.format_exc()}")
-                self.root.after(0, self._on_fail, str(e)[:100])
-                return
+                self.root.after(0, self._on_fail, f"HTTP {resp.status}: {raw[:100]}")
+        except urllib.error.HTTPError as e:
+            try:
+                raw = e.read().decode("utf-8", errors="replace")
+            except Exception:
+                raw = ""
+            log(f"HTTPError {e.code}")
+            self.root.after(0, self._on_fail, f"HTTP {e.code}: {raw[:100]}")
+        except urllib.error.URLError as e:
+            reason = str(e.reason)
+            log(f"URLError: {reason}")
+            self.root.after(0, self._on_fail, f"连接/证书校验失败: {reason}")
+        except Exception as e:
+            log(f"unexpected: {traceback.format_exc()}")
+            self.root.after(0, self._on_fail, str(e)[:100])
 
     def _on_success(self):
         self.sending = False

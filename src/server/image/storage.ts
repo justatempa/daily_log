@@ -262,7 +262,19 @@ export async function cleanupOrphanImages(): Promise<void> {
   });
   if (stale.length === 0) return;
 
+  // 删文件前复验归属：查询与清理之间用户可能刚好把图片挂到日志上，
+  // 否则会删掉已引用图片的文件与记录，日志里留下坏引用。
+  const stillOrphan = await db.logImage.findMany({
+    where: { id: { in: stale.map((i) => i.id) }, logId: null },
+    select: { id: true },
+  });
+  const orphanIds = new Set(stillOrphan.map((i) => i.id));
+  const removable = stale.filter((i) => orphanIds.has(i.id));
+  if (removable.length === 0) return;
+
   // 先删文件（失败会抛错，记录留着等下次重试），再删库记录
-  await deleteLogImageFiles(stale);
-  await db.logImage.deleteMany({ where: { id: { in: stale.map((i) => i.id) } } });
+  await deleteLogImageFiles(removable);
+  await db.logImage.deleteMany({
+    where: { id: { in: removable.map((i) => i.id) }, logId: null },
+  });
 }

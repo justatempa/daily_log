@@ -1,4 +1,4 @@
-﻿import { router } from "@/server/api/trpc";
+import { router } from "@/server/api/trpc";
 import { aiRouter } from "@/server/api/routers/ai";
 import { authRouter } from "@/server/api/routers/auth";
 import { logRouter } from "@/server/api/routers/log";

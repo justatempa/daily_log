@@ -8,35 +8,23 @@ import {
   maskApiKey,
 } from "@/server/ai/config";
 import { DEFAULT_AI_PROMPT } from "@/server/ai/default-prompt";
-import { ensureAiSchema } from "@/server/ai/ensure-schema";
+import { baseUrlIssue } from "@/server/ai/url-safety";
 import { isValidTimeZone } from "@/utils/datetime";
 
-/** AI 相关接口第一次访问时兜底补一次表结构（启动钩子失败时也能用） */
-const aiProcedure = protectedProcedure.use(async ({ ctx, next }) => {
-  try {
-    await ensureAiSchema();
-  } catch (error) {
-    console.error("[ai-summary] ensure schema in trpc failed", error);
-  }
-  return next({ ctx });
-});
+/** 表结构已在 instrumentation.ts 启动时补齐，AI 接口不再重复跑 DDL。 */
+const aiProcedure = protectedProcedure;
 
 const baseUrlSchema = z
   .string()
   .trim()
   .min(1, "请填写接口地址")
   .max(500)
-  .refine(
-    (value) => {
-      try {
-        const url = new URL(value);
-        return url.protocol === "http:" || url.protocol === "https:";
-      } catch {
-        return false;
-      }
-    },
-    { message: "接口地址需以 http:// 或 https:// 开头" },
-  );
+  .superRefine((value, ctx) => {
+    const issue = baseUrlIssue(value);
+    if (issue) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+    }
+  });
 
 export const aiRouter = router({
   /** 配置页一次性拉取：设置 + 提供商列表（Key 脱敏） */
@@ -246,7 +234,10 @@ export const aiRouter = router({
           where,
           _max: { createdAt: true },
           _count: { _all: true },
-          orderBy: { _max: { createdAt: "desc" } },
+          orderBy: [
+            { _max: { createdAt: "desc" } },
+            { runId: "asc" },
+          ],
           skip: (page - 1) * pageSize,
           take: pageSize,
         }),

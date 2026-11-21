@@ -30,19 +30,26 @@ npm install
 
 ### 2. 配置环境变量
 
-复制 `.env.example` 为 `.env`：
+复制 `.env.example` 为 `.env`，**并替换其中所有 `REPLACE_ME` 值**：
 
 ```bash
 cp .env.example .env
+openssl rand -base64 32   # 生成 NEXTAUTH_SECRET
 ```
 
-环境变量说明：
-- `DATABASE_URL` - SQLite 数据库路径
-- `NEXTAUTH_SECRET` - NextAuth 密钥
-- `NEXT_PUBLIC_MEMOS_API_URL` - Memos API 地址（可选）
-- `ADMIN_EMAIL` - 管理员邮箱
-- `ADMIN_PASSWORD` - 管理员密码
-- `ADMIN_NAME` - 管理员名称
+| 变量 | 说明 |
+| --- | --- |
+| `DATABASE_URL` | SQLite 路径。本地为 `file:./dev.db`；容器部署**必须**为 `file:/app/db.sqlite`（挂载卷），否则容器重建会丢数据 |
+| `NEXTAUTH_SECRET` | JWT 签名密钥，必须随机生成；占位值或弱值在生产启动时会被拒绝 |
+| `NEXTAUTH_URL` | 实际对外地址：本地 `http://localhost:3000`，生产 `https://<域名>` |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | 初始管理员；密码至少 12 位且不能是占位值，否则 `db:seed` 拒绝执行 |
+| `NEXT_PUBLIC_MEMOS_API_URL` | 可选，前端直连的 Memos API；需同步加入 nginx CSP 的 `connect-src` |
+| `NEXT_PUBLIC_API_TIMEOUT_MS` | 可选，前端请求超时 |
+| `BARK_SERVER_URL` / `BARK_DEVICE_KEY` | 可选，自动 AI 总结完成后的 iOS 推送 |
+| `UPLOAD_DIR` | 可选，图片目录；容器固定 `/app/uploads` |
+| `AI_ALLOW_HTTP_BASEURL` | 可选，默认强制 AI 提供商使用 https；仅内网自建 http 服务才设为 `true` |
+
+> 安全提示：`.env` 已被 gitignore 忽略，部署脚本不会自动生成含弱密钥的配置。`start.sh` 与部署流水线会在启动前校验 `NEXTAUTH_SECRET`、`NEXTAUTH_URL`、`DATABASE_URL`，不合规直接退出；线上请定期轮换密钥并保留 `db.sqlite` 备份。
 
 ### 3. 初始化数据库
 
@@ -71,7 +78,7 @@ npm run dev
 - **调用历史**：配置页按每次总结分组、分页展示每个提供商的耗时、成功/失败原因以及模型返回内容；每条记录可对目标日期「重新生成这天」。
 - **Bark 推送**：仅自动总结成功后推送（主页/配置页手动生成不推送），分组固定为 `daily-log`。标题为「AI 总结完成 · 日期」，正文为提供商、耗时和总结开头摘要，正文控制在 200 字内，完整内容点开应用查看。需配置 `BARK_SERVER_URL` 与 `BARK_DEVICE_KEY`，未配置时自动跳过。
 
-> 部署环境使用「镜像 + 宿主机挂载 SQLite」，流水线不执行 `prisma migrate`。新增的 AI 表与 `Log.source` 字段由 `src/server/ai/ensure-schema.ts` 在容器启动时幂等补齐（`src/instrumentation.ts` 触发），无需手工迁移。部署流水线会把 GitHub Secrets 中的 `BARK_SERVER_URL` / `BARK_DEVICE_KEY` 注入容器环境（与 Actions 部署通知共用同一组 Bark 配置）。
+> 部署环境使用「镜像 + 宿主机挂载 SQLite」，流水线不执行 `prisma migrate`。AI 表与 `Log.source` 由 `src/server/ai/ensure-schema.ts` 在服务**启动阶段**幂等补齐（`src/instrumentation.ts` 触发，构建阶段跳过），每个请求不再重复执行 DDL。部署前必须先在服务器创建 `/opt/daily-log/.env`（含强随机 `NEXTAUTH_SECRET`），流水线会校验配置并用 `-e` 覆盖 `NEXTAUTH_URL` / `DATABASE_URL`；容器端口只绑 `127.0.0.1`，由 nginx 提供 TLS。每次部署会先备份 `db.sqlite` 并做就绪检查。
 
 ## 可用脚本
 
@@ -81,7 +88,7 @@ npm run dev
 | `npm run build` | 构建生产版本 |
 | `npm run start` | 启动生产服务器 |
 | `npm run lint` | 运行代码检查 |
-| `npm test` | 零依赖单元测试（图片路径 / 请求大小 / 归属校验 / 日期） |
+| `npm test` | 零依赖单元测试（图片 / 日期 / AI 地址与提示词 / hashtag 等纯函数） |
 | `npm run db:push` | 更新数据库 schema |
 | `npm run db:generate` | 生成 Prisma Client |
 | `npm run db:seed` | 初始化数据库数据 |
