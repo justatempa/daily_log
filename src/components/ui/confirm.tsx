@@ -10,7 +10,7 @@ import { Dialog, DialogButton, DialogFooter } from "./dialog";
  *   if (!(await confirm({ title: "删除记录？", description: "不可恢复", tone: "danger" }))) return;
  *
  * 关闭方式（ESC / 遮罩 / 关闭按钮 / 取消）统一返回 false，不会留下未决 Promise。
- * 同时触发多个确认时按队列依次展示。
+ * 同时触发多个确认时按队列依次展示，且按请求 id 结算，避免重复点击误结算后续请求。
  */
 
 export type ConfirmOptions = {
@@ -51,17 +51,31 @@ function getSnapshot() {
 export function confirm(options: ConfirmOptions): Promise<boolean> {
   // 服务端没有可挂载的宿主，直接否决，避免 Promise 永久 pending
   if (typeof window === "undefined") return Promise.resolve(false);
+
   return new Promise((resolve) => {
-    queue = [...queue, { ...options, id: ++nextId, resolve }];
+    const request: ConfirmRequest = { ...options, id: ++nextId, resolve };
+    queue = [...queue, request];
     emit();
+
+    // 宿主未挂载时（测试渲染、Providers 异常、SSR 边界）不要留下永久 pending。
+    // 延后一个 tick，给正常挂载的 ConfirmHost 订阅的机会。
+    if (listeners.size === 0) {
+      setTimeout(() => {
+        if (!queue.some((item) => item.id === request.id)) return;
+        queue = queue.filter((item) => item.id !== request.id);
+        emit();
+        resolve(false);
+      }, 0);
+    }
   });
 }
 
-function settle(value: boolean) {
-  const [current, ...rest] = queue;
-  queue = rest;
+function settle(id: number, value: boolean) {
+  const target = queue.find((item) => item.id === id);
+  if (!target) return;
+  queue = queue.filter((item) => item.id !== id);
   emit();
-  current?.resolve(value);
+  target.resolve(value);
 }
 
 /** 挂在根 Providers 里，全局只需一个 */
@@ -76,7 +90,7 @@ export function ConfirmHost() {
     <Dialog
       key={current.id}
       open
-      onClose={() => settle(false)}
+      onClose={() => settle(current.id, false)}
       title={current.title}
       size="sm"
       description={
@@ -90,14 +104,14 @@ export function ConfirmHost() {
         <DialogFooter>
           <DialogButton
             variant="secondary"
-            onClick={() => settle(false)}
+            onClick={() => settle(current.id, false)}
             data-dialog-initial-focus={danger ? true : undefined}
           >
             {current.cancelText ?? "取消"}
           </DialogButton>
           <DialogButton
             variant={danger ? "danger" : "primary"}
-            onClick={() => settle(true)}
+            onClick={() => settle(current.id, true)}
             data-dialog-initial-focus={danger ? undefined : true}
           >
             {current.confirmText ?? "确定"}

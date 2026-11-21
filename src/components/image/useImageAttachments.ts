@@ -71,6 +71,16 @@ export type UseImageAttachmentsResult = {
   clear: () => void;
 };
 
+/** 上传途中被移除/清空/组件卸载的 key：请求回来后要删除服务端已落盘的图片。 */
+function markCancelled(
+  cancelled: Set<string>,
+  items: ImageAttachment[],
+): void {
+  for (const item of items) {
+    if (item.status === "uploading") cancelled.add(item.key);
+  }
+}
+
 export function useImageAttachments(
   limit: number = MAX_IMAGES_PER_LOG,
 ): UseImageAttachmentsResult {
@@ -79,8 +89,8 @@ export function useImageAttachments(
   const filesRef = useRef(new Map<string, File>());
   const blobsRef = useRef(new Map<string, string>());
   const itemsRef = useRef<ImageAttachment[]>([]);
-  /** 上传途中被移除的 key：请求回来后要主动删掉服务端已落盘的图片 */
   const cancelledRef = useRef(new Set<string>());
+  const unmountedRef = useRef(false);
 
   itemsRef.current = items;
 
@@ -92,13 +102,17 @@ export function useImageAttachments(
     }
   }, []);
 
-  // 卸载时释放所有本地预览，避免内存泄漏
+  // 卸载时释放预览，并把所有仍在上传的 key 标记为「已取消」。
+  // 这里刻意不 abort 请求：只有让响应回来拿到 image.id，才能立刻删除服务端产物，
+  // 否则会留下无人引用的孤儿图，只能等 24 小时回收。
   useEffect(
     () => () => {
+      unmountedRef.current = true;
       for (const url of blobsRef.current.values()) {
         URL.revokeObjectURL(url);
       }
       blobsRef.current.clear();
+      markCancelled(cancelledRef.current, itemsRef.current);
     },
     [],
   );
@@ -124,13 +138,15 @@ export function useImageAttachments(
         const cancelled = cancelledRef.current.delete(key);
         revokeBlob(key);
         filesRef.current.delete(key);
-        // 上传途中被用户移除：服务端已落盘，立刻删掉，别等 24 小时的孤儿回收
-        if (cancelled) {
+
+        // 上传途中被移除 / 组件已卸载：服务端已落盘，立刻删掉。
+        if (cancelled || unmountedRef.current) {
           void fetch(`/api/images/${encodeURIComponent(image.id)}`, {
             method: "DELETE",
           }).catch(() => undefined);
           return;
         }
+
         setItems((prev) =>
           prev.map((item) =>
             item.key === key
@@ -150,6 +166,7 @@ export function useImageAttachments(
         );
       } catch (uploadError) {
         cancelledRef.current.delete(key);
+        if (unmountedRef.current) return;
         setItems((prev) =>
           prev.map((item) =>
             item.key === key
@@ -241,8 +258,9 @@ export function useImageAttachments(
   const retry = useCallback(
     (key: string) => {
       const file = filesRef.current.get(key);
-      if (!file) {
-        setError("找不到原始文件，请重新选择图片");
+      const target = itemsRef.current.find((item) => item.key === key);
+      if (!file || target?.status !== "failed") {
+        setError("只能重试上传失败的图片");
         return;
       }
       setItems((prev) =>
@@ -261,6 +279,7 @@ export function useImageAttachments(
     for (const key of Array.from(blobsRef.current.keys())) {
       revokeBlob(key);
     }
+    markCancelled(cancelledRef.current, itemsRef.current);
     filesRef.current.clear();
     setItems([]);
     setError(null);

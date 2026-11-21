@@ -368,10 +368,12 @@ export default function QuickInputManager({
                             setCategoryDraft(event.target.value)
                           }
                           onKeyDown={(event) => {
-                            if (event.key === "Enter") {
+                            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                               event.preventDefault();
                               saveRenameCategory(group.category);
                             } else if (event.key === "Escape") {
+                              // 阻止冒泡到 Dialog 的 ESC 监听，否则会连管理弹窗一起关掉
+                              event.stopPropagation();
                               setRenamingCategory(null);
                               setCategoryDraft("");
                             }
@@ -570,10 +572,12 @@ export default function QuickInputManager({
                                 setLabelDraft(event.target.value)
                               }
                               onKeyDown={(event) => {
-                                if (event.key === "Enter") {
+                                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                                   event.preventDefault();
                                   saveRenameLabel(tag);
                                 } else if (event.key === "Escape") {
+                                  // 阻止冒泡到 Dialog 的 ESC 监听，否则会连管理弹窗一起关掉
+                                  event.stopPropagation();
                                   setRenamingLabelId(null);
                                   setLabelDraft("");
                                 }
