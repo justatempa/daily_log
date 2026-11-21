@@ -255,7 +255,7 @@ export default function QuickTagFilter({
             role="dialog"
             aria-modal="true"
             aria-label="快捷输入标签筛选"
-            className="absolute left-0 top-full z-30 mt-2 w-full min-w-[300px] max-w-sm rounded-2xl border border-slate-200 bg-white p-4 shadow-xl sm:w-[420px] dark:border-slate-700 dark:bg-slate-800"
+            className="absolute left-0 top-full z-30 mt-2 w-full min-w-[300px] max-w-sm rounded-2xl border border-slate-100 bg-white p-4 shadow-xl sm:w-[420px] dark:border-slate-700 dark:bg-slate-800"
           >
             {/* 浮层头部 */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-700/60">

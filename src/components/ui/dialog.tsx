@@ -18,10 +18,10 @@ import { createPortal } from "react-dom";
  * 层级递增（后打开的弹窗永远在上层，且只有最上层响应 ESC）。
  */
 
-/** 每次打开都递增，保证确认框盖在业务弹窗之上 */
-let zCounter = 100;
-/** 弹窗栈，只有栈顶响应 ESC / Tab */
+/** 弹窗栈：层级、滚动锁、ESC 响应都由它推导，不再另设全局计数器 */
 const dialogStack: symbol[] = [];
+let overflowLocks = 0;
+let savedOverflow = "";
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -76,16 +76,20 @@ function DialogLayer({
 }: DialogProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
-  const [zIndex] = useState(() => ++zCounter);
+  const [zIndex] = useState(() => 100 + dialogStack.length + 1);
   const [token] = useState(() => Symbol("dialog"));
   // onClose 常是内联箭头函数，用 ref 避免因引用变化反复重建副作用
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
     const previousActive = document.activeElement as HTMLElement | null;
-    document.body.style.overflow = "hidden";
+    // 滚动锁用引用计数：非栈顶弹窗卸载时不能解掉仍打开弹窗的滚动锁。
+    if (overflowLocks === 0) {
+      savedOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    overflowLocks += 1;
     dialogStack.push(token);
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -93,7 +97,8 @@ function DialogLayer({
 
       if (event.key === "Escape" && closeOnEsc) {
         event.preventDefault();
-        event.stopPropagation();
+        // document 已是冒泡终点，stopPropagation 无法阻止同一元素上的其他监听。
+        event.stopImmediatePropagation();
         onCloseRef.current();
         return;
       }
@@ -132,9 +137,12 @@ function DialogLayer({
       cancelAnimationFrame(frame);
       document.removeEventListener("keydown", handleKeyDown);
       const index = dialogStack.indexOf(token);
+      const wasTopLayer = index === dialogStack.length - 1;
       if (index >= 0) dialogStack.splice(index, 1);
-      document.body.style.overflow = previousOverflow;
-      previousActive?.focus?.({ preventScroll: true });
+      overflowLocks = Math.max(0, overflowLocks - 1);
+      if (overflowLocks === 0) document.body.style.overflow = savedOverflow;
+      // 只有栈顶弹窗关闭时才把焦点还给打开它的元素。
+      if (wasTopLayer) previousActive?.focus?.({ preventScroll: true });
     };
   }, [token, closeOnEsc]);
 
@@ -155,7 +163,7 @@ function DialogLayer({
         aria-labelledby={title ? titleId : undefined}
         aria-label={title ? undefined : ariaLabel}
         tabIndex={-1}
-        className={`dialog-panel relative flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl outline-none dark:border-slate-700 dark:bg-slate-800 ${SIZE_CLASS[size]} ${className}`}
+        className={`dialog-panel relative flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-xl outline-none dark:border-slate-700 dark:bg-slate-800 ${SIZE_CLASS[size]} ${className}`}
       >
         {title || showClose ? (
           <div className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-100 px-5 py-3 dark:border-slate-700">

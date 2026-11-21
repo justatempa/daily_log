@@ -23,56 +23,63 @@ export default function LoginPage() {
     setIsSubmitting(true);
     setError(null);
 
-    const result = await signIn("credentials", {
-      email,
-      password,
-      redirect: false,
-    });
+    try {
+      const result = await signIn("credentials", {
+        email,
+        password,
+        redirect: false,
+      });
 
-    if (!result?.ok) {
-      setError("邮箱或密码错误，或账户未激活。");
-    } else {
-      router.replace("/");
+      if (!result?.ok) {
+        setError("邮箱或密码错误，或账户未激活。");
+      } else {
+        router.replace("/");
+      }
+    } catch {
+      // 网络异常等情况下也要复位按钮，否则会永久停在「登录中…」
+      setError("登录失败，请检查网络后重试。");
+    } finally {
+      setIsSubmitting(false);
     }
-
-    setIsSubmitting(false);
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-900 to-slate-800 text-white flex items-center justify-center px-6">
-      <div className="w-full max-w-md bg-white/10 backdrop-blur rounded-3xl border border-white/10 p-8 shadow-2xl">
-        <div className="mb-8">
-          <p className="text-xs uppercase tracking-[0.3em] text-indigo-200">Daily Log</p>
-          <h1 className="mt-3 text-3xl font-semibold">欢迎回来</h1>
-          <p className="mt-2 text-sm text-indigo-100/90">
+    <div className="flex min-h-screen flex-col justify-center bg-indigo-600 px-6 text-white">
+      <div className="mx-auto w-full max-w-md py-16">
+        <div className="mb-10">
+          <p className="text-xs uppercase tracking-[0.3em] text-white/60">Daily Log</p>
+          <h1 className="mt-3 text-4xl font-semibold tracking-tight">欢迎回来</h1>
+          <p className="mt-2 text-sm text-white/70">
             登录以访问你的日志时间线。
           </p>
         </div>
 
-        <form onSubmit={onSubmit} className="space-y-4">
+        <form onSubmit={onSubmit} className="space-y-6">
           <div className="space-y-2">
-            <label className="text-xs uppercase tracking-widest text-indigo-100">
+            <label htmlFor="login-email" className="text-xs uppercase tracking-widest text-white/60">
               邮箱
             </label>
             <input
+              id="login-email"
               type="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-sm text-white placeholder:text-indigo-200/60 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              className="w-full border-b border-white/30 bg-transparent px-1 py-3 text-sm text-white placeholder:text-white/40 focus:border-white focus:outline-none"
               placeholder="you@example.com"
               autoComplete="email"
               required
             />
           </div>
           <div className="space-y-2">
-            <label className="text-xs uppercase tracking-widest text-indigo-100">
+            <label htmlFor="login-password" className="text-xs uppercase tracking-widest text-white/60">
               密码
             </label>
             <input
+              id="login-password"
               type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-sm text-white placeholder:text-indigo-200/60 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              className="w-full border-b border-white/30 bg-transparent px-1 py-3 text-sm text-white placeholder:text-white/40 focus:border-white focus:outline-none"
               placeholder="输入密码"
               autoComplete="current-password"
               required
@@ -80,7 +87,7 @@ export default function LoginPage() {
           </div>
 
           {error ? (
-            <p className="text-sm text-rose-200" role="alert">
+            <p className="text-sm text-rose-100" role="alert">
               {error}
             </p>
           ) : null}
@@ -88,7 +95,7 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full rounded-xl bg-indigo-400 px-4 py-3 text-sm font-semibold text-indigo-950 transition hover:bg-indigo-300 disabled:cursor-not-allowed disabled:opacity-70"
+            className="w-full rounded-xl bg-white px-4 py-3 text-sm font-semibold text-indigo-600 transition hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-70"
           >
             {isSubmitting ? "登录中…" : "登录"}
           </button>

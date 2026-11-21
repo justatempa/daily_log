@@ -2,6 +2,7 @@
 
 import {
   forwardRef,
+  Fragment,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -9,6 +10,7 @@ import {
   useState,
 } from "react";
 import { formatTagGroups, parseTagGroups, serializeTagGroups, type TagGroup } from "@/utils/tags";
+import { toLocalDayString } from "@/utils/datetime";
 import { parseRichText } from "@/utils/hashtag";
 import { api } from "@/utils/api";
 import { LogImageGrid } from "@/components/image/LogImageGrid";
@@ -18,6 +20,7 @@ import {
   DialogButton,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { confirm } from "@/components/ui/confirm";
 
 type Reply = {
   id: string;
@@ -60,6 +63,15 @@ function formatDateTime(date: Date) {
   }) + " " + formatTime(date);
 }
 
+/** 文字流分组头：11月20日 · 星期四 */
+function formatDayHeader(date: Date) {
+  return (
+    date.toLocaleDateString("zh-CN", { month: "long", day: "numeric" }) +
+    " · " +
+    date.toLocaleDateString("zh-CN", { weekday: "long" })
+  );
+}
+
 const Timeline = forwardRef<TimelineHandle, {
   logs: LogItem[];
   privacyMode?: boolean;
@@ -81,12 +93,18 @@ const Timeline = forwardRef<TimelineHandle, {
   scrollToBottomKey: number;
   /** 从相册等外部入口跳回来时，把这栋日志滚进视野并高亮几秒 */
   highlightLogId?: string | null;
+  /**
+   * true 时按天插入大日期分组头（跨天列表用，如搜索结果）；
+   * 默认 false（仪表盘只看一天，页面已有日期头，不重复）。
+   */
+  groupByDate?: boolean;
 }>(({
   logs,
   privacyMode = false,
   reverseSort = false,
   showDate = false,
   scrollable = true,
+  groupByDate = false,
   onToggleTodo,
   onDelete,
   onUpdate,
@@ -106,6 +124,15 @@ const Timeline = forwardRef<TimelineHandle, {
       ),
     [logs, reverseSort],
   );
+  // groupByDate 分组头的每日条数（key = 本地日期串）
+  const dayCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const log of sorted) {
+      const key = toLocalDayString(log.date);
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  }, [sorted]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState("");
   const [editingTagsId, setEditingTagsId] = useState<string | null>(null);
@@ -204,9 +231,11 @@ const Timeline = forwardRef<TimelineHandle, {
 
     setActiveHighlightId(highlightLogId);
     const scrollTimer = setTimeout(() => {
-      const target = containerRef.current?.querySelector<HTMLElement>(
-        `[data-log-id="${highlightLogId}"]`,
-      );
+      // 不把 URL 参数拼进 CSS 选择器：含引号或 ] 的 id 会让 querySelector 抛错。
+      const nodes = containerRef.current?.querySelectorAll<HTMLElement>("[data-log-id]");
+      const target = nodes
+        ? Array.from(nodes).find((node) => node.dataset.logId === highlightLogId)
+        : undefined;
       target?.scrollIntoView({ block: "center", behavior: "smooth" });
     }, 120);
     const clearTimer = setTimeout(() => setActiveHighlightId(null), 3200);
@@ -221,26 +250,42 @@ const Timeline = forwardRef<TimelineHandle, {
       ref={containerRef}
       className={
         scrollable
-          ? "max-h-[60vh] overflow-y-auto pr-2"
+          ? "max-h-[60vh] overflow-y-auto px-3"
           : "min-h-0"
       }
     >
       {hasLogs ? (
-        <div className={`space-y-4 ${scrollable ? "pb-24" : "pb-2"}`}>
-          {sorted.map((log) => (
+        <div className={scrollable ? "pb-24" : "pb-2"}>
+          {sorted.map((log, index) => {
+            const prev = index > 0 ? sorted[index - 1] : null;
+            const newDay =
+              groupByDate &&
+              (!prev ||
+                toLocalDayString(prev.date) !== toLocalDayString(log.date));
+            return (
+              <Fragment key={log.id}>
+                {newDay && (
+                  <header className="flex items-baseline gap-3 pb-1 pt-10 first:pt-0">
+                    <h3 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                      {formatDayHeader(log.date)}
+                    </h3>
+                    <span className="text-xs tabular-nums text-slate-400 dark:text-slate-500">
+                      {dayCounts.get(toLocalDayString(log.date))} 条
+                    </span>
+                  </header>
+                )}
             <div
-              key={log.id}
               data-log-id={log.id}
-              className={`relative rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow dark:border-slate-700/60 dark:bg-slate-800/70 ${
+              className={`relative -mx-3 border-b border-slate-100 px-3 py-4 transition-colors last:border-b-0 dark:border-slate-800/80 ${
                 openMenuId === log.id ? "z-20" : ""
               } ${
                 activeHighlightId === log.id
-                  ? "ring-2 ring-indigo-400 ring-offset-2 ring-offset-white dark:ring-indigo-400 dark:ring-offset-slate-900"
+                  ? "bg-indigo-50/70 dark:bg-indigo-500/10"
                   : ""
               }`}
             >
           {!log.syncStatus && (
-          <div className="absolute right-4 top-4">
+          <div className="absolute right-3 top-5">
             <button
               type="button"
               onClick={() => setOpenMenuId(openMenuId === log.id ? null : log.id)}
@@ -326,9 +371,15 @@ const Timeline = forwardRef<TimelineHandle, {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    onDelete(log.id);
+                  onClick={async () => {
                     setOpenMenuId(null);
+                    const ok = await confirm({
+                      title: "删除这条日志？",
+                      description: "删除后不可恢复，相关评论与图片也会一并删除。",
+                      confirmText: "删除",
+                      tone: "danger",
+                    });
+                    if (ok) onDelete(log.id);
                   }}
                   className="w-full px-4 py-2 text-left text-xs text-rose-500 hover:bg-slate-50 dark:text-rose-400 dark:hover:bg-slate-700/60"
                 >
@@ -338,21 +389,11 @@ const Timeline = forwardRef<TimelineHandle, {
             )}
           </div>
           )}
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex min-w-0 flex-1 items-start gap-3 pr-12">
-              {log.isTodo ? (
-                <input
-                  type="checkbox"
-                  checked={log.isTodoDone}
-                  onChange={() => onToggleTodo(log.id)}
-                  disabled={log.syncStatus !== undefined}
-                  className="mt-1 h-4 w-4 rounded border border-slate-300 text-indigo-600 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-600 dark:bg-slate-900"
-                  aria-label="完成 Todo"
-                />
-              ) : (
-                <div className="mt-1 h-4 w-4" />
-              )}
-              <div className="min-w-0 flex-1">
+          <div className="flex items-start gap-4 pr-8">
+            <time className="w-11 shrink-0 pt-1 text-sm tabular-nums text-slate-400 dark:text-slate-500">
+              {formatTime(log.date)}
+            </time>
+            <div className="min-w-0 flex-1">
                 {editingId === log.id ? (
                   <div className="space-y-2">
                     <label htmlFor={`edit-${log.id}`} className="sr-only">
@@ -387,9 +428,20 @@ const Timeline = forwardRef<TimelineHandle, {
                   </div>
                 ) : (
                   <>
-                    {log.content ? (
+                    <div className="flex items-start gap-2.5">
+                      {log.isTodo ? (
+                        <input
+                          type="checkbox"
+                          checked={log.isTodoDone}
+                          onChange={() => onToggleTodo(log.id)}
+                          disabled={log.syncStatus !== undefined}
+                          className="mt-1.5 h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-600 dark:bg-slate-900"
+                          aria-label="完成 Todo"
+                        />
+                      ) : null}
+                      {log.content ? (
                       <p
-                        className={`break-words whitespace-pre-wrap text-[15px] leading-relaxed font-medium text-slate-800 dark:text-slate-100 ${
+                        className={`min-w-0 flex-1 break-words whitespace-pre-wrap text-[15px] leading-relaxed font-medium text-slate-800 dark:text-slate-100 ${
                           log.isTodoDone ? "line-through opacity-60" : ""
                         } ${
                           privacyMode
@@ -409,38 +461,34 @@ const Timeline = forwardRef<TimelineHandle, {
                       </p>
                     ) : (
                       <p
-                        className={`text-sm font-medium text-slate-500 dark:text-slate-400 ${
+                        className={`min-w-0 flex-1 text-sm font-medium text-slate-500 dark:text-slate-400 ${
                           privacyMode ? "select-none blur-md" : ""
                         }`}
                       >
                         仅标签记录
                       </p>
-                    )}
+                      )}
+                    </div>
                     <LogImageGrid
                       images={log.images}
                       privacyMode={privacyMode}
                     />
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                      <span className={showDate ? "font-medium text-slate-600 dark:text-slate-300" : ""}>
-                        {showDate ? formatDateTime(log.date) : formatTime(log.date)}
-                      </span>
-                      {log.tags
-                        ? (() => {
-                            const formatted = formatTagGroups(
-                              parseTagGroups(log.tags),
-                            );
-                            return formatted ? (
-                              <span
-                                className={`rounded-full bg-indigo-50 px-2 py-1 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300 ${
-                                  privacyMode ? "select-none blur-md" : ""
-                                }`}
-                              >
-                                {formatted}
-                              </span>
-                            ) : null;
-                          })()
-                        : null}
-                    </div>
+                    {log.tags
+                      ? (() => {
+                          const formatted = formatTagGroups(
+                            parseTagGroups(log.tags),
+                          );
+                          return formatted ? (
+                            <p
+                              className={`mt-2 text-xs text-slate-400 dark:text-slate-500 ${
+                                privacyMode ? "select-none blur-md" : ""
+                              }`}
+                            >
+                              {formatted}
+                            </p>
+                          ) : null;
+                        })()
+                      : null}
                     {log.syncStatus ? (
                       <div className="mt-2 flex items-center gap-2">
                         {log.syncStatus === "sending" ? (
@@ -469,11 +517,10 @@ const Timeline = forwardRef<TimelineHandle, {
                   </>
                 )}
               </div>
-            </div>
           </div>
           {log.replies && log.replies.length > 0 ? (
-            <div className="mt-4 space-y-2 rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs text-slate-500 dark:border-slate-700/50 dark:bg-slate-800/40 dark:text-slate-400">
-              <p className="text-xs tracking-[0.3em] text-slate-500 dark:text-slate-400">
+            <div className="mt-4 space-y-2 border-l-2 border-slate-100 pl-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+              <p className="text-xs tracking-[0.3em] text-slate-400 dark:text-slate-500">
                 评论
               </p>
               {(expandedReplies.has(log.id)
@@ -483,7 +530,7 @@ const Timeline = forwardRef<TimelineHandle, {
                 reply ? (
                   <div
                     key={reply.id}
-                    className="rounded-lg border border-slate-100 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-800/70"
+                    className="py-0.5"
                   >
                     <div className="text-xs text-slate-500 dark:text-slate-400">
                       {showDate ? formatDateTime(reply.date) : formatTime(reply.date)}
@@ -513,7 +560,7 @@ const Timeline = forwardRef<TimelineHandle, {
 
           {activeReplyId === log.id ? (
             <div className="mt-4">
-              <div className="flex gap-2">
+              <div className="flex items-end gap-2">
                 <label htmlFor={`reply-${log.id}`} className="sr-only">
                   写评论
                 </label>
@@ -530,7 +577,12 @@ const Timeline = forwardRef<TimelineHandle, {
                     }))
                   }
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
+                    // 中文输入法组词时按 Enter 是「选字」，不能当作发送。
+                    if (
+                      event.key === "Enter" &&
+                      !event.shiftKey &&
+                      !event.nativeEvent.isComposing
+                    ) {
                       event.preventDefault();
                       const value = replyDrafts[log.id]?.trim();
                       if (!value) return;
@@ -539,7 +591,7 @@ const Timeline = forwardRef<TimelineHandle, {
                     }
                   }}
                   placeholder="写评论..."
-                  className="min-h-[70px] w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-500"
+                  className="min-h-[64px] w-full resize-none border-b border-slate-200 bg-transparent px-0 py-2 text-xs text-slate-900 focus:border-indigo-400 focus:outline-none dark:border-slate-700 dark:text-slate-100"
                 />
                 <button
                   type="button"
@@ -549,7 +601,7 @@ const Timeline = forwardRef<TimelineHandle, {
                     onAddReply(log.id, value);
                     setReplyDrafts((prev) => ({ ...prev, [log.id]: "" }));
                   }}
-                  className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 hover:border-indigo-200 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+                  className="shrink-0 rounded-md px-3 py-2 text-xs text-slate-500 transition hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-300"
                 >
                   发送
                 </button>
@@ -659,10 +711,12 @@ const Timeline = forwardRef<TimelineHandle, {
             </Dialog>
           ) : null}
             </div>
-          ))}
+              </Fragment>
+            );
+          })}
         </div>
       ) : (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-slate-500 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-400">
+        <div className="py-16 text-center text-slate-400 dark:text-slate-500">
           <p className="text-sm uppercase tracking-[0.3em]">暂无记录</p>
           <p className="mt-2 text-xs">点击底部输入区，记下第一条吧。</p>
         </div>

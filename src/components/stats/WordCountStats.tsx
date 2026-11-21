@@ -80,7 +80,7 @@ export default function WordCountStats({ monthDate }: { monthDate: Date }) {
   return (
     <section
       aria-labelledby="word-count-stats"
-      className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/70"
+      className="rounded-2xl bg-slate-100/60 p-4 dark:bg-slate-800/40"
     >
       <div className="flex items-baseline justify-between">
         <h3
@@ -132,7 +132,7 @@ export default function WordCountStats({ monthDate }: { monthDate: Date }) {
             aria-label={`${bar.day}日 ${bar.count}字`}
             className={`min-w-0 flex-1 rounded-t-sm transition-colors ${
               bar.count === 0
-                ? "bg-slate-100 dark:bg-slate-700/40"
+                ? "bg-slate-200/40 dark:bg-slate-700/30"
                 : bar.isToday
                   ? "bg-indigo-600 dark:bg-indigo-400"
                   : "bg-indigo-400/70 hover:bg-indigo-500 dark:bg-indigo-500/60 dark:hover:bg-indigo-400"

@@ -88,7 +88,7 @@ export default function Calendar({
   return (
     <section
       aria-labelledby="calendar-month"
-      className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/70"
+      className="rounded-2xl bg-slate-100/60 p-4 dark:bg-slate-800/40"
     >
       <div className="flex items-center justify-between">
         <button
@@ -99,7 +99,7 @@ export default function Calendar({
             )
           }
           aria-label="上个月"
-          className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-500 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-400 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+          className="rounded-full px-3 py-1 text-xs text-slate-400 transition hover:text-indigo-600 dark:text-slate-500 dark:hover:text-indigo-300"
         >
           上月
         </button>
@@ -117,7 +117,7 @@ export default function Calendar({
             )
           }
           aria-label="下个月"
-          className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-500 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-400 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+          className="rounded-full px-3 py-1 text-xs text-slate-400 transition hover:text-indigo-600 dark:text-slate-500 dark:hover:text-indigo-300"
         >
           下月
         </button>

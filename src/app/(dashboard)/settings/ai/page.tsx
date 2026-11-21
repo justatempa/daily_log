@@ -14,10 +14,10 @@ type SettingData = inferRouterOutputs<AppRouter>["ai"]["getSetting"];
 type ProviderItem = SettingData["providers"][number];
 
 const inputClass =
-  "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-500";
+  "w-full rounded-lg border border-slate-200 bg-transparent px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:text-slate-100 dark:focus:ring-indigo-500";
 
 const cardClass =
-  "rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/70";
+  "rounded-2xl bg-slate-100/60 p-5 dark:bg-slate-800/40";
 
 const primaryButtonClass =
   "rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60";
@@ -201,6 +201,11 @@ export default function AiSettingsPage() {
   }, [scheduleHour, scheduleMinute]);
 
   const onSaveSchedule = () => {
+    // Number("") === 0 会让清空的时间输入被当成 00:00 通过校验
+    if (!scheduleHour.trim() || !scheduleMinute.trim()) {
+      setScheduleStatus("请填写小时和分钟。");
+      return;
+    }
     const hour = Number(scheduleHour);
     const minute = Number(scheduleMinute);
     if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
@@ -484,7 +489,7 @@ export default function AiSettingsPage() {
         </div>
 
         {providerFormOpen ? (
-          <div className="mt-4 space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-700/70 dark:bg-slate-900/30">
+          <div className="mt-4 space-y-3 rounded-2xl bg-slate-100/60 p-4 dark:bg-slate-800/40">
             <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
               {editingProviderId ? "编辑提供商" : "新增提供商"}
             </p>
@@ -594,7 +599,7 @@ export default function AiSettingsPage() {
         <StatusLine message={providerStatus} />
 
         {providers.length === 0 ? (
-          <p className="mt-4 rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+          <p className="mt-4 py-6 text-center text-xs text-slate-400 dark:text-slate-500">
             还没有提供商。新增至少一个并启用后，自动/手动总结才能工作。
           </p>
         ) : (
@@ -602,7 +607,7 @@ export default function AiSettingsPage() {
             {providers.map((provider) => (
               <div
                 key={provider.id}
-                className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-700/70 dark:bg-slate-900/30"
+                className="rounded-2xl bg-slate-100/60 p-3 dark:bg-slate-800/40"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -747,7 +752,7 @@ export default function AiSettingsPage() {
             type="date"
             value={manualDay}
             onChange={(event) => setManualDay(event.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-500"
+            className="rounded-lg border border-slate-200 bg-transparent px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:text-slate-100 dark:focus:ring-indigo-500"
           />
           <button
             type="button"

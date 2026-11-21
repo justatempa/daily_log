@@ -33,22 +33,28 @@ function quickRangeToDates(range: QuickRange): {
   start: Date | undefined;
   end: Date | undefined;
 } {
-  const now = new Date();
   if (range === "all") return { start: undefined, end: undefined };
-  if (range === "today") return { start: now, end: now };
+
+  // 一律按「本地日」构造边界：start 为起始日 00:00，end 为今日 23:59:59.999。
+  // 旧实现用当前时刻当边界，导致「今天」区间宽度≈0、当天日志全部查不到。
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const endOfToday = new Date(startOfToday.getTime() + 24 * 60 * 60 * 1000 - 1);
+
+  if (range === "today") return { start: startOfToday, end: endOfToday };
   if (range === "7d") {
-    const start = new Date(now);
+    const start = new Date(startOfToday);
     start.setDate(start.getDate() - 6);
-    return { start, end: now };
+    return { start, end: endOfToday };
   }
   if (range === "30d") {
-    const start = new Date(now);
+    const start = new Date(startOfToday);
     start.setDate(start.getDate() - 29);
-    return { start, end: now };
+    return { start, end: endOfToday };
   }
   // month
   const start = new Date(now.getFullYear(), now.getMonth(), 1);
-  return { start, end: now };
+  return { start, end: endOfToday };
 }
 
 const QUICK_OPTIONS: { key: QuickRange; label: string }[] = [
@@ -232,7 +238,7 @@ export default function SearchPage() {
       {/* 搜索条件面板 */}
       <section
         aria-labelledby="search-title"
-        className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 dark:border-slate-700/60 dark:bg-slate-800/70"
+        className=""
       >
         <div className="flex items-center justify-between">
           <div>
@@ -250,7 +256,7 @@ export default function SearchPage() {
             <button
               type="button"
               onClick={clearAll}
-              className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-500 hover:border-rose-200 hover:text-rose-500 dark:border-slate-700 dark:text-slate-400 dark:hover:border-rose-400 dark:hover:text-rose-400"
+              className="rounded-full px-3 py-1 text-xs text-slate-400 transition hover:text-rose-500 dark:text-slate-500 dark:hover:text-rose-400"
             >
               清空条件
             </button>
@@ -267,7 +273,7 @@ export default function SearchPage() {
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="输入内容关键字..."
-            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-500"
+            className="w-full border-b border-slate-200 bg-transparent px-1 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none dark:border-slate-700 dark:text-slate-100"
           />
         </div>
 
@@ -293,8 +299,8 @@ export default function SearchPage() {
                 aria-pressed={todoStatus === opt.key}
                 className={`rounded-full px-3 py-1 text-xs transition ${
                   todoStatus === opt.key
-                    ? "bg-indigo-600 text-white shadow-sm"
-                    : "border border-slate-200 text-slate-500 hover:border-indigo-200 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-400 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+                    ? "font-medium text-indigo-600 dark:text-indigo-300"
+                    : "text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
                 }`}
               >
                 {opt.label}
@@ -317,8 +323,8 @@ export default function SearchPage() {
                 aria-pressed={quickRange === opt.key}
                 className={`rounded-full px-3 py-1 text-xs transition ${
                   quickRange === opt.key
-                    ? "bg-indigo-600 text-white shadow-sm"
-                    : "border border-slate-200 text-slate-500 hover:border-indigo-200 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-400 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+                    ? "font-medium text-indigo-600 dark:text-indigo-300"
+                    : "text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
                 }`}
               >
                 {opt.label}
@@ -334,7 +340,7 @@ export default function SearchPage() {
               type="date"
               value={startDate ? toLocalDayString(startDate) : ""}
               onChange={(e) => handleStartDateChange(e.target.value)}
-              className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-500"
+              className="w-full min-w-0 rounded-lg border border-slate-200 bg-transparent px-3 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:text-slate-100 dark:focus:ring-indigo-500"
             />
             <span className="whitespace-nowrap">至</span>
             <label htmlFor="search-end-date" className="sr-only">
@@ -345,7 +351,7 @@ export default function SearchPage() {
               type="date"
               value={endDate ? toLocalDayString(endDate) : ""}
               onChange={(e) => handleEndDateChange(e.target.value)}
-              className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-500"
+              className="w-full min-w-0 rounded-lg border border-slate-200 bg-transparent px-3 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:text-slate-100 dark:focus:ring-indigo-500"
             />
           </div>
         </div>
@@ -368,10 +374,10 @@ export default function SearchPage() {
                     type="button"
                     onClick={() => setKeyword(active ? "" : `#${h.tag}`)}
                     aria-pressed={active}
-                    className={`rounded-full border px-3 py-1 text-xs transition ${
+                    className={`rounded-full px-3 py-1 text-xs transition ${
                       active
-                        ? "border-indigo-600 bg-indigo-50 text-indigo-600 dark:border-indigo-400 dark:bg-indigo-500/15 dark:text-indigo-300"
-                        : "border-slate-200 text-slate-500 hover:border-indigo-200 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-400 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+                        ? "bg-indigo-50 font-medium text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"
+                        : "text-slate-400 hover:text-indigo-600 dark:text-slate-500 dark:hover:text-indigo-300"
                     }`}
                   >
                     #{h.tag}
@@ -407,6 +413,7 @@ export default function SearchPage() {
             logs={logs}
             reverseSort
             showDate
+            groupByDate
             scrollable={!isMobile}
             onToggleTodo={(id) => toggleTodo.mutate({ id })}
             onDelete={(id) => deleteLog.mutate({ id })}
@@ -434,7 +441,7 @@ export default function SearchPage() {
           />
         </div>
       ) : (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-slate-500 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-400">
+        <div className="py-16 text-center text-slate-400 dark:text-slate-500">
           <p className="text-sm uppercase tracking-[0.3em]">
             {isFetching ? "..." : hasFilter ? "无匹配结果" : "输入条件开始搜索"}
           </p>

@@ -15,13 +15,13 @@ body {
 body {
   font-family: var(--font-space-grotesk), "PingFang SC", "Hiragino Sans GB",
     "Microsoft YaHei", "Noto Sans SC", "Segoe UI", sans-serif;
-  background: #f5f7fa;
+  background: #fafafa;
   color: #1e293b;
 }
 
 @media (prefers-color-scheme: dark) {
   body {
-    background: #0b1220;
+    background: #0a0a0a;
     color: #e2e8f0;
   }
 }

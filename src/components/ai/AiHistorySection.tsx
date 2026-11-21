@@ -113,7 +113,7 @@ export default function AiHistorySection() {
   };
 
   return (
-    <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/70">
+    <section className="">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -126,7 +126,7 @@ export default function AiHistorySection() {
         <button
           type="button"
           onClick={onRefresh}
-          className="shrink-0 rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:border-indigo-200 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+          className="shrink-0 rounded-full px-3 py-1 text-xs text-slate-400 transition hover:text-indigo-600 dark:text-slate-500 dark:hover:text-indigo-300"
         >
           刷新
         </button>
@@ -150,7 +150,7 @@ export default function AiHistorySection() {
           加载中…
         </p>
       ) : runs.length === 0 ? (
-        <p className="mt-4 rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+        <p className="mt-4 py-6 text-center text-xs text-slate-400 dark:text-slate-500">
           暂无调用记录。生成一次总结或测试提供商后，这里会显示每次调用的结果。
         </p>
       ) : (
@@ -168,7 +168,7 @@ export default function AiHistorySection() {
             return (
               <div
                 key={run.runId}
-                className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-700/70 dark:bg-slate-900/30"
+                className="rounded-2xl bg-slate-100/60 p-3 dark:bg-slate-800/40"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -188,7 +188,7 @@ export default function AiHistorySection() {
                         type="button"
                         onClick={() => void onRegenerate(targetDay)}
                         disabled={regeneratingDay !== null}
-                        className="rounded-full border border-indigo-200 px-2.5 py-1 text-[11px] text-indigo-600 transition hover:border-indigo-300 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-indigo-400/60 dark:text-indigo-300 dark:hover:bg-indigo-500/10"
+                        className="rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] text-indigo-600 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
                       >
                         {isRegenerating ? "重新生成中…" : "重新生成这天"}
                       </button>
@@ -211,7 +211,7 @@ export default function AiHistorySection() {
                   {run.items.map((item: HistoryItem) => (
                     <div
                       key={item.id}
-                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-700/60 dark:bg-slate-800/70"
+                      className="rounded-xl bg-white/60 px-3 py-2 dark:bg-slate-800/40"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
                         <span className="inline-flex min-w-0 items-center gap-1.5 text-slate-700 dark:text-slate-200">

@@ -154,16 +154,21 @@ export default function DashboardPage() {
     return () => window.removeEventListener("scroll", handler);
   }, []);
 
-  const dateLabel = useMemo(
+  // 桌面端日期头：大字日期 + 小字星期/年份（文字流排版的层级核心）
+  const dateHead = useMemo(
     () =>
       selectedDate.toLocaleDateString("zh-CN", {
-        weekday: "long",
-        year: "numeric",
         month: "long",
         day: "numeric",
       }),
     [selectedDate],
   );
+  const dateSub = useMemo(() => {
+    const weekday = selectedDate.toLocaleDateString("zh-CN", {
+      weekday: "long",
+    });
+    return `${weekday} · ${selectedDate.getFullYear()}`;
+  }, [selectedDate]);
 
   // 移动端日期栏：短日期 + 前后一天切换
   const mobileDateLabel = useMemo(
@@ -539,18 +544,21 @@ export default function DashboardPage() {
     <div className="space-y-6">
       {/* ============ 桌面端：保持原有布局 ============ */}
       <section className="hidden gap-6 lg:grid lg:grid-cols-[minmax(0,800px)_360px] xl:grid-cols-[minmax(0,900px)_360px]">
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/70">
+        <div className="min-w-0">
           <div className="flex items-center justify-between">
             <section aria-labelledby="selected-day-label">
               <p
                 id="selected-day-label"
-                className="text-xs uppercase tracking-[0.3em] text-indigo-600 dark:text-indigo-400"
+                className="text-xs uppercase tracking-[0.3em] text-slate-400 dark:text-slate-500"
               >
                 所选日期
               </p>
-              <h2 className="mt-2 text-xl font-semibold text-slate-900 dark:text-slate-100">
-                {dateLabel}
+              <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                {dateHead}
               </h2>
+              <p className="mt-1 text-sm text-slate-400 dark:text-slate-500">
+                {dateSub}
+              </p>
             </section>
             <div className="flex flex-col items-end gap-2 text-xs text-slate-500 dark:text-slate-400">
               <span>
@@ -577,7 +585,7 @@ export default function DashboardPage() {
               </div>
             </div>
           </div>
-          <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-800/60">
+          <div className="mt-4 border-y border-slate-100 py-2 dark:border-slate-800/80">
             <div className="flex flex-col gap-y-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
               <div
                 role="group"
@@ -590,8 +598,8 @@ export default function DashboardPage() {
                   aria-pressed={filter === "all"}
                   className={`rounded-full px-3 py-1 ${
                     filter === "all"
-                      ? "bg-white text-slate-900 shadow-sm dark:bg-slate-600 dark:text-white"
-                      : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                      ? "font-medium text-indigo-600 dark:text-indigo-300"
+                      : "text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
                   }`}
                 >
                   全部
@@ -603,8 +611,8 @@ export default function DashboardPage() {
                   title="所有待办（含已完成）"
                   className={`rounded-full px-3 py-1 ${
                     filter === "todo"
-                      ? "bg-white text-slate-900 shadow-sm dark:bg-slate-600 dark:text-white"
-                      : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                      ? "font-medium text-indigo-600 dark:text-indigo-300"
+                      : "text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
                   }`}
                 >
                   Todo
@@ -616,8 +624,8 @@ export default function DashboardPage() {
                   title="仅未完成的待办"
                   className={`rounded-full px-3 py-1 ${
                     filter === "todo_open"
-                      ? "bg-white text-slate-900 shadow-sm dark:bg-slate-600 dark:text-white"
-                      : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                      ? "font-medium text-indigo-600 dark:text-indigo-300"
+                      : "text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
                   }`}
                 >
                   未完成
@@ -637,10 +645,10 @@ export default function DashboardPage() {
                   onClick={() => setPrivacyMode((prev) => !prev)}
                   title={privacyMode ? "关闭隐私模式" : "开启隐私模式（模糊日志内容）"}
                   aria-pressed={privacyMode}
-                  className={`flex items-center gap-1.5 rounded-full border px-3 py-1 shadow-sm transition ${
+                  className={`flex items-center gap-1.5 rounded-full px-3 py-1 transition ${
                     privacyMode
-                      ? "border-indigo-600 bg-indigo-600 text-white"
-                      : "border-slate-200 bg-white text-slate-500 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-indigo-300"
+                      ? "bg-indigo-600 text-white"
+                      : "text-slate-400 hover:text-indigo-600 dark:text-slate-500 dark:hover:text-indigo-300"
                   }`}
                 >
                   {privacyMode ? (
@@ -686,7 +694,7 @@ export default function DashboardPage() {
                   type="button"
                   onClick={onCopyLogs}
                   title="复制当日全部日志到剪贴板"
-                  className="rounded-full border border-slate-200 bg-white px-3 py-1 text-slate-500 shadow-sm hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-indigo-300"
+                  className="rounded-full px-3 py-1 text-slate-400 transition hover:text-indigo-600 dark:text-slate-500 dark:hover:text-indigo-300"
                 >
                   复制
                 </button>
@@ -694,7 +702,7 @@ export default function DashboardPage() {
                   type="button"
                   onClick={() => timelineRef.current?.scrollToTop()}
                   title="滚动到时间轴顶部"
-                  className="rounded-full border border-slate-200 bg-white px-3 py-1 text-slate-500 shadow-sm hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-indigo-300"
+                  className="rounded-full px-3 py-1 text-slate-400 transition hover:text-indigo-600 dark:text-slate-500 dark:hover:text-indigo-300"
                 >
                   顶部
                 </button>
@@ -702,7 +710,7 @@ export default function DashboardPage() {
                   type="button"
                   onClick={() => timelineRef.current?.scrollToBottom()}
                   title="滚动到时间轴底部"
-                  className="rounded-full border border-slate-200 bg-white px-3 py-1 text-slate-500 shadow-sm hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-indigo-300"
+                  className="rounded-full px-3 py-1 text-slate-400 transition hover:text-indigo-600 dark:text-slate-500 dark:hover:text-indigo-300"
                 >
                   底部
                 </button>
@@ -776,7 +784,7 @@ export default function DashboardPage() {
       {/* ============ 移动端：记录优先的轻量布局 ============ */}
       <section aria-label="移动端日志" className="lg:hidden">
         {/* 粘性工具栏：日期切换 + 日历/搜索入口 + 筛选 */}
-        <div className="sticky top-12 z-20 -mx-4 border-b border-slate-200/70 bg-white/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 dark:border-slate-800 dark:bg-slate-900/95">
+        <div className="sticky top-12 z-20 -mx-4 border-b border-slate-100 bg-[#fafafa]/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 dark:border-slate-800 dark:bg-[#0a0a0a]/95">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1">
               <button
@@ -891,8 +899,8 @@ export default function DashboardPage() {
                   aria-pressed={filter === btn.key}
                   className={`rounded-full px-3 py-1 text-xs ${
                     filter === btn.key
-                      ? "bg-indigo-600 text-white shadow-sm"
-                      : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                      ? "font-medium text-indigo-600 dark:text-indigo-300"
+                      : "text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
                   }`}
                 >
                   {btn.label}
@@ -1056,7 +1064,7 @@ export default function DashboardPage() {
       {/* ============ 桌面端底部快捷记录 ============ */}
       <section
         aria-label="快捷记录"
-        className="sticky bottom-0 z-30 hidden border-t border-slate-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur lg:block dark:border-slate-800 dark:bg-slate-900/95"
+        className="sticky bottom-0 z-30 hidden border-t border-slate-100 bg-[#fafafa]/95 px-4 py-3 backdrop-blur lg:block dark:border-slate-800 dark:bg-[#0a0a0a]/95"
       >
         <div className="mx-auto w-full max-w-6xl space-y-2">
           {quickTags.length > 0 && (
@@ -1065,7 +1073,7 @@ export default function DashboardPage() {
                 group.labels.map((label) => (
                   <span
                     key={`${group.category}-${label}`}
-                    className="inline-flex items-center gap-1 rounded-full border border-indigo-600 bg-indigo-50 py-1 pl-3 pr-2 text-xs text-indigo-600 dark:border-indigo-400 dark:bg-indigo-500/15 dark:text-indigo-300"
+                    className="inline-flex items-center gap-1 rounded-full bg-indigo-50 py-1 pl-3 pr-2 text-xs text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"
                   >
                     {group.category}: {label}
                     <button
@@ -1130,7 +1138,7 @@ export default function DashboardPage() {
               }}
               placeholder="写点什么…（可直接粘贴截图）"
               aria-label="日志内容"
-              className="min-h-[52px] w-full flex-1 resize-none rounded-xl border border-slate-200 bg-white px-4 py-3 text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-500"
+              className="min-h-[52px] w-full flex-1 resize-none bg-transparent px-0 py-3 text-base text-slate-900 placeholder:text-slate-300 focus:outline-none dark:text-slate-100 dark:placeholder:text-slate-600"
             />
             <button
               type="button"
@@ -1150,7 +1158,7 @@ export default function DashboardPage() {
       </section>
 
       {/* ============ 移动端底部快捷记录：紧凑单行 ============ */}
-      <div className="sticky bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-2 shadow-lg backdrop-blur lg:hidden dark:border-slate-800 dark:bg-slate-900/95">
+      <div className="sticky bottom-0 z-30 border-t border-slate-100 bg-[#fafafa]/95 px-4 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-2 backdrop-blur lg:hidden dark:border-slate-800 dark:bg-[#0a0a0a]/95">
         <div className="mx-auto w-full max-w-6xl space-y-2">
           {quickTags.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -1158,7 +1166,7 @@ export default function DashboardPage() {
                 group.labels.map((label) => (
                   <span
                     key={`${group.category}-${label}`}
-                    className="inline-flex items-center gap-1 rounded-full border border-indigo-600 bg-indigo-50 py-0.5 pl-2.5 pr-1.5 text-[11px] text-indigo-600 dark:border-indigo-400 dark:bg-indigo-500/15 dark:text-indigo-300"
+                    className="inline-flex items-center gap-1 rounded-full bg-indigo-50 py-0.5 pl-2.5 pr-1.5 text-[11px] text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300"
                   >
                     {group.category}: {label}
                     <button
@@ -1249,7 +1257,7 @@ export default function DashboardPage() {
               placeholder="写点什么…"
               aria-label="日志内容"
               rows={1}
-              className="max-h-[140px] min-h-[40px] w-full flex-1 resize-none rounded-xl border border-slate-200 bg-white px-3 py-2 text-base leading-snug text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-500"
+              className="max-h-[140px] min-h-[40px] w-full flex-1 resize-none rounded-xl border border-slate-200 bg-transparent px-3 py-2 text-base leading-snug text-slate-900 focus:border-indigo-400 focus:outline-none dark:border-slate-700 dark:text-slate-100"
             />
             <button
               type="button"

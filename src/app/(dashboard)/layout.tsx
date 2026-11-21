@@ -16,15 +16,15 @@ export default async function DashboardLayout({
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-white via-slate-50 to-indigo-50 text-slate-900 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950 dark:text-slate-100">
+    <div className="min-h-screen text-slate-900 dark:text-slate-100">
       {/* 跳到主内容（键盘用户） */}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-indigo-600 focus:px-4 focus:py-2 focus:text-sm focus:text-white focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-indigo-600 focus:px-4 focus:py-2 focus:text-sm focus:text-white"
       >
         跳到主要内容
       </a>
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/80 backdrop-blur dark:border-slate-800 dark:bg-slate-900/80">
+      <header className="sticky top-0 z-40 border-b border-slate-100 bg-[#fafafa]/80 backdrop-blur dark:border-slate-800 dark:bg-[#0a0a0a]/80">
         {/* 移动端固定 48px 高单行（配合页面内粘性工具栏 top-12），lg 起恢复换行布局 */}
         <div className="mx-auto flex h-12 max-w-6xl items-center justify-between gap-x-4 px-4 lg:h-auto lg:flex-wrap lg:gap-x-6 lg:py-4 lg:px-6">
           <div className="shrink-0">

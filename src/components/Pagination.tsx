@@ -27,33 +27,48 @@ export default function Pagination({
     return null;
   }
 
+  // 删除记录或改 pageSize 后父组件可能还没同步页码，统一在此夹紧，
+  // 否则页码列表会渲染出 0 / 负数按钮。
+  const safeTotalPages = Math.max(1, totalPages);
+  const currentPage = Math.min(Math.max(1, page), safeTotalPages);
+
   const getPageNumbers = (): (number | "...")[] => {
-    if (totalPages <= 7) {
-      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    if (safeTotalPages <= 7) {
+      return Array.from({ length: safeTotalPages }, (_, i) => i + 1);
     }
-    if (page <= 4) {
-      return [1, 2, 3, 4, 5, "...", totalPages];
+    if (currentPage <= 4) {
+      return [1, 2, 3, 4, 5, "...", safeTotalPages];
     }
-    if (page >= totalPages - 3) {
+    if (currentPage >= safeTotalPages - 3) {
       return [
         1,
         "...",
-        totalPages - 4,
-        totalPages - 3,
-        totalPages - 2,
-        totalPages - 1,
-        totalPages,
+        safeTotalPages - 4,
+        safeTotalPages - 3,
+        safeTotalPages - 2,
+        safeTotalPages - 1,
+        safeTotalPages,
       ];
     }
-    return [1, "...", page - 1, page, page + 1, "...", totalPages];
+    return [
+      1,
+      "...",
+      currentPage - 1,
+      currentPage,
+      currentPage + 1,
+      "...",
+      safeTotalPages,
+    ];
   };
 
-  const pages = getPageNumbers();
+  const pages = getPageNumbers().filter(
+    (p) => p === "..." || (p >= 1 && p <= safeTotalPages),
+  );
 
   return (
     <nav
       aria-label="分页导航"
-      className="flex flex-col items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs sm:flex-row dark:border-slate-700/60 dark:bg-slate-800/70"
+      className="flex flex-col items-center justify-between gap-3 border-t border-slate-100 px-1 py-3 sm:flex-row dark:border-slate-800/80"
     >
       {/* 结果概览与每页条数 */}
       <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
@@ -85,8 +100,8 @@ export default function Pagination({
       <div className="flex items-center gap-2 sm:hidden">
         <button
           type="button"
-          onClick={() => onPageChange(page - 1)}
-          disabled={page <= 1}
+          onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+          disabled={currentPage <= 1}
           aria-label="上一页"
           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-700/50"
         >
@@ -97,13 +112,13 @@ export default function Pagination({
         </button>
 
         <span className="text-xs text-slate-500 dark:text-slate-400">
-          {page} / {totalPages}
+          {currentPage} / {safeTotalPages}
         </span>
 
         <button
           type="button"
-          onClick={() => onPageChange(page + 1)}
-          disabled={page >= totalPages}
+          onClick={() => onPageChange(Math.min(safeTotalPages, currentPage + 1))}
+          disabled={currentPage >= safeTotalPages}
           aria-label="下一页"
           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-700/50"
         >
@@ -118,10 +133,10 @@ export default function Pagination({
       <div className="hidden items-center gap-1 sm:flex">
         <button
           type="button"
-          onClick={() => onPageChange(page - 1)}
-          disabled={page <= 1}
+          onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+          disabled={currentPage <= 1}
           aria-label="上一页"
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:border-indigo-300 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-500 dark:hover:text-indigo-300"
+          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-500 transition hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-400 dark:hover:text-indigo-300"
         >
           <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
@@ -142,7 +157,7 @@ export default function Pagination({
               );
             }
 
-            const isActive = p === page;
+            const isActive = p === currentPage;
             return (
               <button
                 key={p}
@@ -151,8 +166,8 @@ export default function Pagination({
                 aria-current={isActive ? "page" : undefined}
                 className={`min-w-[28px] rounded-lg px-2 py-1 text-xs font-medium transition ${
                   isActive
-                    ? "bg-indigo-600 text-white shadow-xs"
-                    : "border border-slate-200 text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-500 dark:hover:text-indigo-300"
+                    ? "bg-indigo-600 text-white"
+                    : "text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-300"
                 }`}
               >
                 {p}
@@ -163,10 +178,10 @@ export default function Pagination({
 
         <button
           type="button"
-          onClick={() => onPageChange(page + 1)}
-          disabled={page >= totalPages}
+          onClick={() => onPageChange(Math.min(safeTotalPages, currentPage + 1))}
+          disabled={currentPage >= safeTotalPages}
           aria-label="下一页"
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:border-indigo-300 hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-500 dark:hover:text-indigo-300"
+          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-500 transition hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-400 dark:hover:text-indigo-300"
         >
           下一页
           <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">

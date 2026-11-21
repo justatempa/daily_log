@@ -28,10 +28,8 @@ export default function AdminUsersPage() {
 
   if (session?.user.role !== "ADMIN") {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/70">
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          需要管理员权限。
-        </p>
+      <div className="py-16 text-center text-slate-400 dark:text-slate-500">
+        <p className="text-sm">需要管理员权限。</p>
       </div>
     );
   }
@@ -40,7 +38,7 @@ export default function AdminUsersPage() {
     <div className="space-y-6">
       <section
         aria-labelledby="create-user-title"
-        className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/70"
+        className=""
       >
         <h2
           id="create-user-title"
@@ -57,7 +55,7 @@ export default function AdminUsersPage() {
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder="名称"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-500"
+            className="rounded-lg border border-slate-200 bg-transparent px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:text-slate-100 dark:focus:ring-indigo-500"
           />
           <label htmlFor="new-user-email" className="sr-only">
             邮箱
@@ -68,7 +66,7 @@ export default function AdminUsersPage() {
             onChange={(event) => setEmail(event.target.value)}
             placeholder="邮箱"
             type="email"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-500"
+            className="rounded-lg border border-slate-200 bg-transparent px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:text-slate-100 dark:focus:ring-indigo-500"
           />
           <label htmlFor="new-user-password" className="sr-only">
             密码
@@ -79,7 +77,7 @@ export default function AdminUsersPage() {
             onChange={(event) => setPassword(event.target.value)}
             placeholder="密码"
             type="password"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-500"
+            className="rounded-lg border border-slate-200 bg-transparent px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:text-slate-100 dark:focus:ring-indigo-500"
           />
           <label htmlFor="new-user-role" className="sr-only">
             角色
@@ -88,7 +86,7 @@ export default function AdminUsersPage() {
             id="new-user-role"
             value={role}
             onChange={(event) => setRole(event.target.value as "ADMIN" | "USER")}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-500"
+            className="rounded-lg border border-slate-200 bg-transparent px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:text-slate-100 dark:focus:ring-indigo-500"
           >
             <option value="USER">普通用户</option>
             <option value="ADMIN">管理员</option>
@@ -112,7 +110,7 @@ export default function AdminUsersPage() {
 
       <section
         aria-labelledby="user-list-title"
-        className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/70"
+        className=""
       >
         <h2
           id="user-list-title"
@@ -124,7 +122,7 @@ export default function AdminUsersPage() {
           {usersQuery.data?.map((user) => (
             <div
               key={user.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 px-4 py-3 dark:border-slate-700"
+              className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-1 py-3 last:border-b-0 dark:border-slate-800/80"
             >
               <div>
                 <p className="text-sm font-medium text-slate-800 dark:text-slate-100">

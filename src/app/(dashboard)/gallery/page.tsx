@@ -113,7 +113,7 @@ export default function GalleryPage() {
 
       <section
         aria-labelledby="gallery-title"
-        className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 dark:border-slate-700/60 dark:bg-slate-800/70"
+        className=""
       >
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
@@ -142,7 +142,7 @@ export default function GalleryPage() {
             ))}
           </div>
         ) : groups.length === 0 ? (
-          <div className="mt-6 flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 p-10 text-center text-slate-500 dark:border-slate-700 dark:text-slate-400">
+          <div className="mt-6 py-10 text-center text-slate-400 dark:text-slate-500">
             <p className="text-sm uppercase tracking-[0.3em]">还没有图片</p>
             <p className="mt-2 text-xs">
               在记录里点「添加图片」或直接粘贴截图，这里就会按日期归档。
@@ -161,7 +161,7 @@ export default function GalleryPage() {
                   </p>
                   <Link
                     href={`/?date=${group.key}`}
-                    className="shrink-0 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] text-slate-500 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-400 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+                    className="shrink-0 rounded-full px-2.5 py-1 text-[11px] text-slate-400 transition hover:text-indigo-600 dark:text-slate-500 dark:hover:text-indigo-300"
                   >
                     看这天
                   </Link>

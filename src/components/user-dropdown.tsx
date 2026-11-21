@@ -11,9 +11,11 @@ export default function UserDropdown() {
   const [open, setOpen] = useState(false);
   const [quickManagerOpen, setQuickManagerOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
   const [memosToken, setMemosToken] = useState("");
   const [apiToken, setApiToken] = useState("");
   const [apiTokenStatus, setApiTokenStatus] = useState<string | null>(null);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [passwordStatus, setPasswordStatus] = useState<string | null>(null);
@@ -63,6 +65,23 @@ export default function UserDropdown() {
     }
   }, [apiTokenQuery.data?.apiToken]);
 
+  // 点击外部或按 ESC 关闭下拉面板（键盘用户也能便捷退出）。
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!dropdownRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
   const onCopyApiToken = async () => {
     if (!apiToken) return;
     try {
@@ -93,7 +112,8 @@ export default function UserDropdown() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `daily-log-export-${new Date().toISOString()}.json`;
+    // ISO 字符串含冒号，是 Windows 非法文件名字符，导出会失败或被静默改写。
+    anchor.download = `daily-log-export-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
@@ -101,41 +121,70 @@ export default function UserDropdown() {
   };
 
   const onImport = async (file: File) => {
-    const text = await file.text();
-    const parsed = JSON.parse(text) as Array<{
-      content: string;
-      date: string;
-      tags?: string;
-      isTodo?: boolean;
-    }>;
+    try {
+      const text = await file.text();
+      const parsed: unknown = JSON.parse(text);
+      if (!Array.isArray(parsed)) {
+        setImportStatus("导入失败：文件顶层必须是日志数组。");
+        return;
+      }
 
-    const items = parsed.map((item) => ({
-      content: item.content,
-      date: new Date(item.date),
-      tags: item.tags ?? "",
-      isTodo: item.isTodo ?? false,
-    }));
+      const items = parsed.map((raw) => {
+        if (!raw || typeof raw !== "object") {
+          throw new Error("存在无效的日志条目");
+        }
+        const item = raw as Record<string, unknown>;
+        const rawDate = item.date;
+        if (
+          typeof item.content !== "string" ||
+          (typeof rawDate !== "string" && typeof rawDate !== "number")
+        ) {
+          throw new Error("日志条目缺少 content 或 date");
+        }
+        const date = new Date(rawDate);
+        if (Number.isNaN(date.getTime())) {
+          throw new Error("存在无效的日期");
+        }
+        return {
+          content: item.content,
+          date,
+          tags: typeof item.tags === "string" ? item.tags : "",
+          isTodo: item.isTodo === true,
+        };
+      });
 
-    importLogs.mutate({ items });
+      setImportStatus(`正在导入 ${items.length} 条…`);
+      importLogs.mutate(
+        { items },
+        {
+          onSuccess: () => setImportStatus(`已导入 ${items.length} 条日志。`),
+          onError: (error) => setImportStatus(`导入失败：${error.message}`),
+        },
+      );
+    } catch (error) {
+      setImportStatus(
+        `导入失败：${error instanceof Error ? error.message : "文件不是合法 JSON"}`,
+      );
+    }
   };
 
   const userName = session?.user?.name ?? "账户";
 
   return (
-    <div className="relative">
+    <div className="relative" ref={dropdownRef}>
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-label={`用户菜单（${userName}）`}
         aria-expanded={open}
         title={userName}
-        className="max-w-[10rem] truncate rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:border-indigo-200 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-400 dark:hover:text-indigo-300"
+        className="max-w-[10rem] truncate rounded-full px-3 py-1 text-xs text-slate-600 transition hover:text-indigo-600 dark:text-slate-300 dark:hover:text-indigo-300"
       >
         {userName}
       </button>
 
       {open ? (
-        <div className="absolute right-0 mt-2 max-h-[calc(100vh-5rem)] w-64 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-800">
+        <div className="absolute right-0 mt-2 max-h-[calc(100vh-5rem)] w-64 overflow-y-auto rounded-2xl border border-slate-100 bg-white p-4 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-800">
           <div className="space-y-3">
             <div>
               <p className="text-xs uppercase tracking-[0.3em] text-slate-500 dark:text-slate-400">
@@ -173,6 +222,11 @@ export default function UserDropdown() {
                     event.target.value = "";
                   }}
                 />
+                {importStatus ? (
+                  <p className="mt-2 text-xs text-slate-500 dark:text-slate-400" role="status">
+                    {importStatus}
+                  </p>
+                ) : null}
               </div>
             </div>
 

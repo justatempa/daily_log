@@ -19,6 +19,9 @@ export type QuickInputHandle = {
   clearSelection: () => void;
 };
 
+// 稳定的空数组引用，避免默认参数每次 render 生成新引用触发同步 effect 反复执行。
+const EMPTY_GROUPS: TagGroup[] = [];
+
 function tagsToSelected(groups: TagGroup[]): SelectedTag[] {
   return groups.flatMap((group) =>
     group.labels.map((label) => ({ category: group.category, label })),
@@ -55,7 +58,7 @@ const QuickInput = forwardRef<
      */
     initialSelected?: TagGroup[];
   }
->(({ onTagsChange, initialSelected = [] }, ref) => {
+>(({ onTagsChange, initialSelected = EMPTY_GROUPS }, ref) => {
   const { data, isLoading } = api.quickTag.list.useQuery();
   const [selected, setSelected] = useState<SelectedTag[]>(() =>
     tagsToSelected(initialSelected),
@@ -90,26 +93,25 @@ const QuickInput = forwardRef<
   }, [data]);
 
   const toggleTag = (category: string, label: string) => {
-    setSelected((prev) => {
-      const exists = prev.find(
-        (item) => item.category === category && item.label === label,
-      );
-      const newSelected = exists
-        ? prev.filter(
-            (item) => item.category !== category || item.label !== label,
-          )
-        : [...prev, { category, label }];
+    // setState 的 updater 必须保持纯函数：不能在里面通知父组件，
+    // 否则 StrictMode 双调用会重复触发 onTagsChange / 产生渲染中更新警告。
+    const exists = selected.some(
+      (item) => item.category === category && item.label === label,
+    );
+    const newSelected = exists
+      ? selected.filter(
+          (item) => item.category !== category || item.label !== label,
+        )
+      : [...selected, { category, label }];
 
-      // 通知父组件标签变化
-      onTagsChange(selectedToGroups(newSelected));
-      return newSelected;
-    });
+    setSelected(newSelected);
+    onTagsChange(selectedToGroups(newSelected));
   };
 
   return (
     <section
       aria-labelledby="quick-input-title"
-      className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700/60 dark:bg-slate-800/70"
+      className="rounded-2xl bg-slate-100/60 p-4 dark:bg-slate-800/40"
     >
       <div className="flex items-center justify-between">
         <h3
@@ -147,10 +149,10 @@ const QuickInput = forwardRef<
                       type="button"
                       onClick={() => toggleTag(category, label)}
                       aria-pressed={isSelected}
-                      className={`rounded-full border px-3 py-1 text-xs transition ${
+                      className={`rounded-full px-3 py-1 text-xs transition ${
                         isSelected
-                          ? "border-indigo-600 bg-indigo-50 text-indigo-600 dark:border-indigo-400 dark:bg-indigo-500/15 dark:text-indigo-300"
-                          : "border-slate-200 text-slate-500 hover:border-indigo-200 dark:border-slate-700 dark:text-slate-400 dark:hover:border-indigo-400"
+                          ? "bg-indigo-600 text-white"
+                          : "text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-300"
                       }`}
                     >
                       {label}
