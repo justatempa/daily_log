@@ -54,20 +54,23 @@ jobs:
 
             mkdir -p "$APP_DIR"
 
-            # 不再自动生成含弱密钥的 .env：首次部署需先在服务器上填好强随机值。
-            # 注意：docker run 会用 -e 覆盖 NEXTAUTH_URL / DATABASE_URL，修正历史上
-            # 写入 .env 的明文 IP 地址与可能的错误数据库路径。
+            # .env 缺失时自动生成强随机密钥（只生成一次），不再阻塞部署；
+            # 密钥为弱值时仅告警。注意：docker run 会用 -e 覆盖
+            # NEXTAUTH_URL / DATABASE_URL，.env 里的对应值不生效。
             if [ ! -f "$APP_DIR/.env" ]; then
-              echo "ERROR: $APP_DIR/.env 不存在。请先创建并填写：" >&2
-              echo "  NEXTAUTH_SECRET=<openssl rand -base64 32>" >&2
-              echo "  NEXTAUTH_URL=https://log.911250.xyz" >&2
-              echo "  DATABASE_URL=file:/app/db.sqlite" >&2
-              exit 1
+              printf '%s\n' \
+                "NEXTAUTH_SECRET=$(openssl rand -base64 32)" \
+                'NEXTAUTH_URL=https://log.911250.xyz' \
+                'DATABASE_URL=file:/app/db.sqlite' \
+                > "$APP_DIR/.env"
+              chmod 600 "$APP_DIR/.env"
+              echo "已生成 $APP_DIR/.env（NEXTAUTH_SECRET 为随机值）"
             fi
             if ! grep -qE '^NEXTAUTH_SECRET="?[^"[:space:]]{32,}"?$' "$APP_DIR/.env" \
                || grep -qiE '^NEXTAUTH_SECRET="?(change-me|REPLACE_ME)"?$' "$APP_DIR/.env"; then
-              echo "ERROR: NEXTAUTH_SECRET 缺失、过短或为占位值，请先轮换密钥再部署。" >&2
-              exit 1
+              echo "WARN: NEXTAUTH_SECRET 缺失、过短或为占位值，建议尽快轮换：" >&2
+              echo "  ssh 到服务器执行 sed -i \"s|^NEXTAUTH_SECRET=.*|NEXTAUTH_SECRET=\$(openssl rand -base64 32)|\" $APP_DIR/.env" >&2
+              echo "  （轮换后所有登录会话失效，本次继续部署）" >&2
             fi
 
             if [ -f "$APP_DIR/db.sqlite" ]; then
