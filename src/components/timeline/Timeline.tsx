@@ -12,6 +12,7 @@ import {
 import { formatTagGroups, parseTagGroups, serializeTagGroups, type TagGroup } from "@/utils/tags";
 import { toLocalDayString } from "@/utils/datetime";
 import { parseRichText } from "@/utils/hashtag";
+import { splitByKeyword } from "@/utils/highlight";
 import { api } from "@/utils/api";
 import { LogImageGrid } from "@/components/image/LogImageGrid";
 import type { LogImageInfo } from "@/utils/image";
@@ -72,6 +73,44 @@ function formatDayHeader(date: Date) {
   );
 }
 
+/** 搜索命中的关键字：黄底高亮，不改字色，跨行（内联被折行）时每行都能着色 */
+const KEYWORD_HIGHLIGHT_CLASS =
+  "rounded-[2px] bg-yellow-200 px-[2px] [box-decoration-break:clone] dark:bg-yellow-300/35";
+
+/**
+ * 正文渲染器：先按 #hashtag 拆分，再在每段里按搜索关键字拆分，
+ * 让 hashtag 的蓝色和搜索结果的高亮互不覆盖。
+ */
+function RichText({
+  content,
+  keyword,
+  hashtagClassName = "text-indigo-600 font-semibold dark:text-indigo-300",
+}: {
+  content: string;
+  keyword?: string;
+  hashtagClassName?: string;
+}) {
+  return (
+    <>
+      {parseRichText(content).map((seg, segIndex) =>
+        splitByKeyword(seg.text, keyword).map((part, partIndex) =>
+          part.match ? (
+            <span key={`${segIndex}-${partIndex}`} className={KEYWORD_HIGHLIGHT_CLASS}>
+              {part.text}
+            </span>
+          ) : seg.isHashtag ? (
+            <span key={`${segIndex}-${partIndex}`} className={hashtagClassName}>
+              {part.text}
+            </span>
+          ) : (
+            <span key={`${segIndex}-${partIndex}`}>{part.text}</span>
+          ),
+        ),
+      )}
+    </>
+  );
+}
+
 const Timeline = forwardRef<TimelineHandle, {
   logs: LogItem[];
   privacyMode?: boolean;
@@ -98,6 +137,8 @@ const Timeline = forwardRef<TimelineHandle, {
    * 默认 false（仪表盘只看一天，页面已有日期头，不重复）。
    */
   groupByDate?: boolean;
+  /** 搜索关键字：正文与评论里命中的文字用黄底高亮（为空则不处理） */
+  highlightKeyword?: string;
 }>(({
   logs,
   privacyMode = false,
@@ -105,6 +146,7 @@ const Timeline = forwardRef<TimelineHandle, {
   showDate = false,
   scrollable = true,
   groupByDate = false,
+  highlightKeyword,
   onToggleTodo,
   onDelete,
   onUpdate,
@@ -449,15 +491,10 @@ const Timeline = forwardRef<TimelineHandle, {
                             : ""
                         }`}
                       >
-                        {parseRichText(log.content).map((seg, i) =>
-                          seg.isHashtag ? (
-                            <span key={i} className="text-indigo-600 font-semibold dark:text-indigo-300">
-                              {seg.text}
-                            </span>
-                          ) : (
-                            <span key={i}>{seg.text}</span>
-                          )
-                        )}
+                        <RichText
+                          content={log.content}
+                          keyword={highlightKeyword}
+                        />
                       </p>
                     ) : (
                       <p
@@ -541,15 +578,11 @@ const Timeline = forwardRef<TimelineHandle, {
                           privacyMode ? "select-none blur-md" : undefined
                         }
                       >
-                        {parseRichText(reply.content).map((seg, i) =>
-                          seg.isHashtag ? (
-                            <span key={i} className="text-indigo-600 font-medium dark:text-indigo-300">
-                              {seg.text}
-                            </span>
-                          ) : (
-                            <span key={i}>{seg.text}</span>
-                          )
-                        )}
+                        <RichText
+                          content={reply.content}
+                          keyword={highlightKeyword}
+                          hashtagClassName="text-indigo-600 font-medium dark:text-indigo-300"
+                        />
                       </span>
                     </div>
                   </div>

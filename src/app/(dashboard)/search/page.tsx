@@ -429,6 +429,7 @@ export default function SearchPage() {
             }
             onResend={() => {}}
             scrollToBottomKey={0}
+            highlightKeyword={debouncedKeyword}
           />
           <Pagination
             page={page}
