@@ -22,7 +22,9 @@ jobs:
       # 实测一条跨境 SSH 要 2~3 小时；源码走同一链路只需几秒。
       - name: Package source
         run: |
-          tar -czf source.tar.gz \
+          # 先写到 /tmp：直接写到仓库目录里会被 tar 自己读到自己，
+          # GNU tar 报 "file changed as we read it" 并以 exit 1 结束
+          tar -czf /tmp/source.tar.gz \
             --exclude=.git \
             --exclude=.github \
             --exclude=.next \
@@ -38,6 +40,7 @@ jobs:
             --exclude='*.sqlite*' \
             --exclude='*.log' \
             .
+          mv /tmp/source.tar.gz ./source.tar.gz
           ls -lh source.tar.gz
 
       - name: Upload source archive to server
