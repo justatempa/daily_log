@@ -17,39 +17,56 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build Docker image
+      # 只传源码（约 1MB）：镜像改到服务器上构建。
+      # 旧做法是 docker save 整包 + scp 跨境上传，镜像上百 MB，
+      # 实测一条跨境 SSH 要 2~3 小时；源码走同一链路只需几秒。
+      - name: Package source
         run: |
-          docker build \
-            -t daily-log:${{ github.sha }} \
-            -t daily-log:latest \
+          tar -czf source.tar.gz \
+            --exclude=.git \
+            --exclude=.github \
+            --exclude=.next \
+            --exclude=node_modules \
+            --exclude=uploads \
+            --exclude=backup \
+            --exclude=report \
+            --exclude=desktop_logger \
+            --exclude=.claude \
+            --exclude=.workbuddy \
+            --exclude=.zcode \
+            --exclude=.env \
+            --exclude='*.sqlite*' \
+            --exclude='*.log' \
             .
+          ls -lh source.tar.gz
 
-      - name: Export image as archive
-        run: docker save daily-log:latest | gzip > daily-log-image.tar.gz
-
-      - name: Upload image archive to server
+      - name: Upload source archive to server
         uses: appleboy/scp-action@v0.1.7
         with:
           host: 124.70.155.206
           username: root
           port: 22
           key: ${{ secrets.SSH_KEY }}
-          source: daily-log-image.tar.gz
+          source: source.tar.gz
           target: /tmp
+          timeout: 120s
 
-      - name: Load image and restart container on server
+      - name: Build image and restart container on server
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: 124.70.155.206
           username: root
           port: 22
           key: ${{ secrets.SSH_KEY }}
+          command_timeout: 30m
           script: |
             set -euo pipefail
 
             APP_NAME="daily-log"
             APP_DIR="/opt/daily-log"
-            IMAGE_ARCHIVE="/tmp/daily-log-image.tar.gz"
+            SRC_DIR="$APP_DIR/src"
+            TMP_SRC="$APP_DIR/src.new"
+            ARCHIVE="/tmp/source.tar.gz"
             PORT=13003
 
             mkdir -p "$APP_DIR"
@@ -73,6 +90,22 @@ jobs:
               echo "  （轮换后所有登录会话失效，本次继续部署）" >&2
             fi
 
+            # 解包到临时目录：构建失败时旧源码、旧容器都不受影响
+            rm -rf "$TMP_SRC"
+            mkdir -p "$TMP_SRC"
+            tar -xzf "$ARCHIVE" -C "$TMP_SRC"
+            rm -f "$ARCHIVE"
+
+            echo "--- build host ---"
+            nproc
+            free -m | head -2
+            df -h "$APP_DIR" | tail -1
+
+            echo "--- docker build (on server) ---"
+            cd "$TMP_SRC"
+            docker build -t "$APP_NAME:latest" .
+
+            echo "--- prepare data ---"
             if [ -f "$APP_DIR/db.sqlite" ]; then
               cp "$APP_DIR/db.sqlite" "$APP_DIR/db.sqlite.bak.$(date +%Y%m%d%H%M%S)"
               echo "database backup created"
@@ -87,7 +120,9 @@ jobs:
             mkdir -p "$APP_DIR/uploads"
             chown -R 1001:1001 "$APP_DIR/uploads"
 
-            docker load -i "$IMAGE_ARCHIVE"
+            # 构建成功后才替换源码目录
+            rm -rf "$SRC_DIR"
+            mv "$TMP_SRC" "$SRC_DIR"
 
             if docker ps -a --format '{{.Names}}' | grep -q "^${APP_NAME}$"; then
               docker rm -f "$APP_NAME"
@@ -104,7 +139,7 @@ jobs:
               -e BARK_SERVER_URL="${{ secrets.BARK_SERVER_URL }}" \
               -e BARK_DEVICE_KEY="${{ secrets.BARK_DEVICE_KEY }}" \
               --env-file "$APP_DIR/.env" \
-              daily-log:latest
+              "$APP_NAME:latest"
 
             # 就绪检查：失败时打印容器日志，避免旧实例已删、新实例不可用却无人察觉
             for i in $(seq 1 30); do
@@ -120,7 +155,8 @@ jobs:
               sleep 2
             done
 
-            rm -f "$IMAGE_ARCHIVE"
+            # 旧 latest 镜像与悬空层会持续吃掉磁盘，部署成功后清一次
+            docker image prune -f >/dev/null || true
 
       - name: Build Bark notification message
         id: bark_message
@@ -174,4 +210,4 @@ jobs:
           url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           device_key: ${{ secrets.BARK_DEVICE_KEY }}
           bark_server_url: ${{ secrets.BARK_SERVER_URL }}
-        if: always() # 无论成功/失败/取消都推送，pick up events even if the job fails or is canceled
+        if: always()
