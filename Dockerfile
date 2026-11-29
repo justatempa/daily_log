@@ -5,14 +5,20 @@ ENV NEXT_TELEMETRY_DISABLED=1
 FROM base AS deps
 RUN apk add --no-cache openssl
 COPY package.json package-lock.json ./
-RUN npm ci
+# 可选 npm 镜像源（默认空=官方源，本地构建行为不变）；
+# 服务器端部署时传 npmmirror，避开跨境拉包的龟速与偶发超时
+ARG NPM_REGISTRY=""
+RUN if [ -n "$NPM_REGISTRY" ]; then npm config set registry "$NPM_REGISTRY"; fi \
+  && npm ci
 
 FROM base AS builder
 RUN apk add --no-cache openssl
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN mkdir -p public
-RUN npm run db:generate && npm run build
+ARG NPM_REGISTRY=""
+RUN if [ -n "$NPM_REGISTRY" ]; then npm config set registry "$NPM_REGISTRY"; fi \
+  && npm run db:generate && npm run build
 
 FROM node:20-alpine3.19 AS runner
 WORKDIR /app
