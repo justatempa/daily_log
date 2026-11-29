@@ -17,7 +17,9 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN mkdir -p public
 ARG NPM_REGISTRY=""
+ARG PRISMA_ENGINES_MIRROR=""
 RUN if [ -n "$NPM_REGISTRY" ]; then npm config set registry "$NPM_REGISTRY"; fi \
+  && if [ -n "$PRISMA_ENGINES_MIRROR" ]; then export PRISMA_ENGINES_MIRROR="$PRISMA_ENGINES_MIRROR"; fi \
   && npm run db:generate && npm run build
 
 FROM node:20-alpine3.19 AS runner

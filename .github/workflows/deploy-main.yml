@@ -106,9 +106,10 @@ jobs:
 
             echo "--- docker build (on server) ---"
             cd "$TMP_SRC"
-            # npm 走国内镜像；构建日志落盘，失败时把尾部打进 Actions 日志便于排查
+            # npm 与 Prisma 引擎都走国内镜像；构建日志落盘，失败时把尾部打进 Actions 日志
             if ! docker build \
                   --build-arg NPM_REGISTRY="https://registry.npmmirror.com" \
+                  --build-arg PRISMA_ENGINES_MIRROR="https://registry.npmmirror.com/-/binary/prisma" \
                   -t "$APP_NAME:latest" . 2>&1 | tee /tmp/daily-log-build.log; then
               echo "--- docker build failed, last 80 lines ---" >&2
               tail -n 80 /tmp/daily-log-build.log >&2
