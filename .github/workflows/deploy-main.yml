@@ -60,7 +60,7 @@ jobs:
             if [ ! -f "$APP_DIR/.env" ]; then
               printf '%s\n' \
                 "NEXTAUTH_SECRET=$(openssl rand -base64 32)" \
-                'NEXTAUTH_URL=https://log.911250.xyz' \
+                'NEXTAUTH_URL=http://124.70.155.206:13003' \
                 'DATABASE_URL=file:/app/db.sqlite' \
                 > "$APP_DIR/.env"
               chmod 600 "$APP_DIR/.env"
@@ -96,10 +96,10 @@ jobs:
             docker run -d \
               --name "$APP_NAME" \
               --restart unless-stopped \
-              -p "127.0.0.1:${PORT}:${PORT}" \
+              -p "${PORT}:${PORT}" \
               -v "$APP_DIR/db.sqlite:/app/db.sqlite" \
               -v "$APP_DIR/uploads:/app/uploads" \
-              -e NEXTAUTH_URL="https://log.911250.xyz" \
+              -e NEXTAUTH_URL="http://124.70.155.206:13003" \
               -e DATABASE_URL="file:/app/db.sqlite" \
               -e BARK_SERVER_URL="${{ secrets.BARK_SERVER_URL }}" \
               -e BARK_DEVICE_KEY="${{ secrets.BARK_DEVICE_KEY }}" \
